@@ -37,7 +37,7 @@ h1 { font-size: clamp(28px, 4vw, 46px); line-height: 1.1; letter-spacing: -.02em
 .scores { display: flex; gap: 26px; margin: 22px 0; flex-wrap: wrap; }
 .scores b { display: block; font-size: 26px; line-height: 1.2; font-variant-numeric: tabular-nums; }
 .scores span { color: var(--dim); font-size: 14px; }
-.summary { max-width: 62ch; }
+.summary { max-width: 62ch; } .summary + .tags { margin: 18px 0 0; }
 .actions { display: flex; gap: 12px; margin-top: 30px; flex-wrap: wrap; }
 .btn { padding: 13px 20px; border-radius: 12px; background: #ffffff14; border: 1px solid #ffffff1f; font-weight: 600; transition: transform .12s, background .12s; }
 .btn:hover { background: #ffffff26; } .btn:active { transform: scale(.95); }
@@ -80,6 +80,10 @@ textarea { width: 100%; min-height: 96px; resize: vertical; border-radius: 12px;
 .filters label { display: flex; gap: 8px; align-items: center; color: var(--dim); }
 .filters select { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
 .filters input { width: 18px; height: 18px; accent-color: var(--star); }
+.tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 18px; max-width: 62ch; }
+.tags span { padding: 2px 10px; border-radius: 99px; background: #ffffff14; font-size: 13px; color: var(--dim); }
+.tags span.mine { background: #f0b4292e; color: var(--star); }
+.tile .tags { display: flex; gap: 4px; margin: 6px 0 0; } .tile .tags span { padding: 1px 7px; font-size: 12px; }
 .why { margin: 0 0 18px; padding: 12px 16px; border-radius: 12px; background: #f0b4291f; max-width: 62ch; }
 .empty { margin: auto; text-align: center; color: var(--dim); max-width: 46ch; } .empty .btn { margin-top: 16px; color: var(--text); }
 #toast { position: fixed; left: 50%; bottom: 26px; transform: translate(-50%, 90px); opacity: 0; background: #2a2f3a; border: 1px solid #ffffff24; border-radius: 14px; padding: 12px 18px; display: flex; gap: 16px; align-items: center; transition: .28s cubic-bezier(.2,.9,.3,1.2); max-width: calc(100vw - 32px); visibility: hidden; }
@@ -88,10 +92,15 @@ textarea { width: 100%; min-height: 96px; resize: vertical; border-radius: 12px;
 dialog { margin: auto; border: 0; padding: 0; background: #000; border-radius: 14px; max-width: min(1100px, 94vw); } dialog::backdrop { background: #000c; }
 dialog video, dialog img { display: block; max-width: 100%; max-height: 86dvh; }
 @media (max-width: 760px) {
-  header { padding: 10px 14px; gap: 8px; } main { padding: 8px 16px 96px; } nav { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; } nav button { padding: 7px 10px; font-size: 15px; white-space: nowrap; } #sync:not(.bad) { display: none; }
-  .film { grid-template-columns: 1fr; gap: 18px; margin: 0; } .film .poster { max-height: 36dvh; width: auto; margin: 0 auto; }
-  .scores { margin: 16px 0; gap: 20px; } .actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 20px; } .actions .main { grid-column: 1/-1; order: -1; }
+  header { padding: max(8px, env(safe-area-inset-top)) 10px 6px; gap: 8px; } main { padding: 8px 16px 96px; } nav { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; } nav button { padding: 7px 10px; font-size: 15px; white-space: nowrap; } #sync:not(.bad) { display: none; }
+  .film { display: block; margin: 0; } .film .poster { float: left; width: 36%; margin: 0 14px 10px 0; border-radius: 10px; box-shadow: 0 10px 28px #0009; }
+  .film h1 { font-size: 24px; } .film .meta { font-size: 14px; line-height: 1.4; margin-top: 6px; }
+  .film .scores { display: grid; grid-template-columns: repeat(2, auto); justify-content: start; gap: 8px 20px; margin: 12px 0; } .film .scores b { font-size: 20px; } .film .scores span { font-size: 12px; white-space: nowrap; }
+  .film .why, .film .summary, .film .tags, .film .actions { clear: both; }
+  .actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 20px; } .actions .main { grid-column: 1/-1; order: -1; }
   .film .actions { position: sticky; bottom: 0; padding: 12px 0 calc(12px + env(safe-area-inset-bottom)); background: linear-gradient(transparent, #0f1115 18%); } main:has(.film) { padding-bottom: 0; } .film .btn { background-color: #2a2f3a; padding: 11px 6px; font-size: 14px; line-height: 1.25; } .film .btn.main { background-color: var(--star); } #toast { bottom: auto; top: 58px; transform: translate(-50%, -90px); }
+  .filters { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; } .filters label:has(select) { flex-direction: column; align-items: stretch; gap: 2px; font-size: 13px; } .filters select { font-size: 16px; min-width: 0; } .filters label:has(input) { align-self: end; min-height: 42px; font-size: 14px; }
+  .rate .tags { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 10px 0 14px; } .rate .tags span { white-space: nowrap; } .sides .verdict { order: -1; margin-bottom: 20px; gap: 12px; text-align: center; } .verdict .actions { margin-top: 10px; gap: 2px; } .verdict .quiet { grid-column: 1/-1; }
   .shots { grid-template-columns: repeat(2, 1fr); } .sides { grid-template-columns: 1fr; gap: 0; } .verdict { margin-top: 0; } .shot:nth-child(n+7) { display: none; } .grid { grid-template-columns: repeat(2, 1fr); }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
@@ -105,6 +114,7 @@ dialog video, dialog img { display: block; max-width: 100%; max-height: 86dvh; }
     <button data-view="watchlist">Do obejrzenia<span></span></button>
     <button data-view="recommended">Dla Ciebie</button>
     <button data-view="rated">Ocenione<span></span></button>
+    <button data-view="dem">Dem<span></span></button>
     <button data-view="no">Odrzucone<span></span></button>
   </nav>
   <div id="sync" role="status"></div>
@@ -157,6 +167,7 @@ function show(...nodes) { keys = {}; main.replaceChildren(...nodes); scrollTo(0,
 const empty = (text, label, action) => h('div.empty', {}, h('p', {}, text), label && h('button.btn', { onclick: action }, label));
 const posterOf = f => f.poster ? h('img.poster', { src: f.poster, alt: `Plakat: ${f.title}`, onerror() { this.replaceWith(h('div.poster', {}, f.title)); } }) : h('div.poster', {}, f.title);
 const facts = f => [f.year, f.director && 'reż. ' + f.director, f.runtime && f.runtime + ' min', f.genres.map(g => GENRES[g] || g).join(', ')].filter(Boolean).join(' · ');
+const tagList = tags => tags?.length ? h('span.tags', { title: 'Tagi (podświetlone: częste w filmach, które wysoko oceniasz)' }, tags.map(t => h(t.mine ? 'span.mine' : 'span', {}, t.name))) : null;
 const glow = f => $('#glow').style.backgroundImage = f.backdrop ? `url("${encodeURI(f.backdrop)}")` : '';
 
 async function next() {
@@ -182,9 +193,10 @@ async function card(id, back) {
   main.append(h('article.film', {}, posterOf(f), h('div', {},
     h('h1', {}, f.title),
     h('p.meta', {}, f.original && f.original !== f.title ? f.original + ' · ' : '', facts(f)),
-    h('div.scores', {}, score(num(f.filmweb), 'Filmweb'), score(num(f.imdb), 'IMDb'), score(pct(f.critics), 'RT krytycy'), score(pct(f.audience), 'RT widzowie')),
+    h('div.scores', {}, score(num(f.filmweb), 'Filmweb'), score(num(f.dem), 'Dem'), score(num(f.imdb), 'IMDb'), score(pct(f.critics), 'RT krytycy'), score(pct(f.audience), 'RT widzowie')),
     back === 'recommended' && why.has(id) && h('p.why', {}, why.get(id)),
     h('p.summary', {}, f.summary || 'Brak opisu.'),
+    tagList(f.tags),
     h('div.actions', {},
       act('Oglądałem, oceń', 'o', '.main', () => rate(f, back)),
       f.status !== 'watchlist' && act('Chcę obejrzeć', 'w', '.yes', () => decide(f, { status: 'watchlist' }, 'out-right', back)),
@@ -234,10 +246,10 @@ function rate(f, back) {
   const leave = () => card(f.imdb_id, back);
   const save = h('button.btn.main', { onclick: submit, disabled: !rating }, 'Zapisz ocenę', h('kbd', { ariaHidden: 'true' }, '⌘ Enter'));
   const cast = f.cast.filter(c => c.photo);
-  show(h('section.rate', {}, h('h1', {}, f.title), h('p.meta', {}, facts(f)), h('div.sides', {},
+  show(h('section.rate', {}, h('h1', {}, f.title), h('p.meta', {}, facts(f)), tagList(f.tags), h('div.sides', {},
     h('div', {}, grid, cast.length > 0 && h('div.cast', {}, cast.map(c => h('div', {}, h('img', { src: c.photo, alt: '', loading: 'lazy' }), c.role || c.name, c.role && h('span', {}, c.name))))),
     h('div.verdict', {}, h('div', {}, stars, note), h('div', {}, review, h('div.actions', {}, save, h('button.btn.quiet', { onclick: leave }, 'Wróć', h('kbd', { ariaHidden: 'true' }, 'Esc'))))))));
-  note.textContent = 'Kliknij gwiazdki albo wciśnij 1-9, 0 to dziesiątka';
+  note.textContent = matchMedia('(hover: none)').matches ? 'Dotknij gwiazdek, żeby ocenić' : 'Kliknij gwiazdki albo wciśnij 1-9, 0 to dziesiątka';
   if (rating) { paint(rating); note.textContent = `Twoja ocena: ${rating}/10`; }
   keys = { Escape: leave, 'mod+Enter': submit };
   for (let d = 0; d < 10; d++) keys[d] = () => set(d || 10);
@@ -279,10 +291,11 @@ const lazy = new IntersectionObserver(seen => seen.filter(e => e.isIntersecting)
 const tiles = (items, name) => items.map(f => {
   const tile = h('button.tile', { onclick: () => card(f.imdb_id, name) }, h('div.poster', {}, ''), h('b', {}, f.title || f.imdb_id),
     h('span', {}, [f.year, f.runtime && f.runtime + ' min'].filter(Boolean).join(' · ')),
-    f.rating ? h('span.mine', {}, `★ ${f.rating}/10`) : f.predicted && name !== 'no' && h('span', {}, `dla Ciebie ok. ${num(f.predicted)}`),
+    f.rating ? h('span.mine', {}, name === 'dem' ? `Dem: ${num(f.rating)}/10` : `★ ${f.rating}/10`) : f.predicted && name !== 'no' && h('span', {}, `dla Ciebie ok. ${num(f.predicted)}`),
     f.review && h('span', {}, f.review.length > 90 ? f.review.slice(0, 90) + '…' : f.review),
     f.experiment && h('span', {}, 'Nowość, eksperyment'),
-    f.because?.length ? h('span', {}, 'Bo lubisz: ' + f.because.join(', ')) : null);
+    f.because?.length ? h('span', {}, 'Bo lubisz: ' + f.because.join(', ')) : null,
+      tagList(f.tags));
   tile.dataset.id = f.imdb_id; lazy.observe(tile); return tile;
 });
 
@@ -323,7 +336,7 @@ async function list(name) {
   let items;
   try { items = await api('list/' + name); } catch (e) { if (mine === ticket) show(empty(e.message, 'Spróbuj ponownie', () => list(name))); return; }
   if (mine !== ticket) return;
-  if (!items.length) return show(empty({ watchlist: 'Nic tu jeszcze nie ma. Filmy trafią tu po kliknięciu „Chcę obejrzeć”.', rated: 'Nie masz jeszcze ocen.', no: 'Niczego nie odrzucono.' }[name], 'Oceniaj filmy', () => go('queue')));
+  if (!items.length) return show(empty({ watchlist: 'Nic tu jeszcze nie ma. Filmy trafią tu po kliknięciu „Chcę obejrzeć”.', rated: 'Nie masz jeszcze ocen.', no: 'Niczego nie odrzucono.', dem: 'Brak ocen Dema. Zapisz je w data/dem.csv (kolumny imdb_id, rating) i uruchom aplikację ponownie.' }[name], 'Oceniaj filmy', () => go('queue')));
   show(h('div.grid', {}, tiles(items, name)));
 }
 function mark() { document.querySelectorAll('nav button').forEach(b => b.dataset.view === view ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')); }

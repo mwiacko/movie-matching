@@ -4,6 +4,7 @@ Każda decyzja trafia najpierw do data/app.db, a dopiero potem (w tle, z ponawia
 """
 import csv
 import json
+import os
 import re
 import sqlite3
 import sys
@@ -22,7 +23,7 @@ import polars as pl
 
 import export_plex
 import rate_plex
-from recommend import DATA, MIN_RATINGS_FOR_TASTE, Model, filter_films, zscore
+from recommend import DATA, MIN_RATINGS_FOR_TASTE, TAG_WEIGHT, Model, filter_films, zscore
 
 PORT = 8765
 PAGE = Path(__file__).parent / "app.html"
@@ -124,38 +125,43 @@ class App:
         self.token, self.model, self.store = token, model, store
         fw = pl.read_parquet(DATA / "filmweb.parquet")
         self.filmweb = {r["imdb_id"]: r for r in fw.iter_rows(named=True)}
+        self.dem = model.dem_ratings
         self.lock = threading.Lock()
         self.seen_version, self.ease, self.predicted = None, None, None
+        self.tag_weights, self.tag_boost = None, None
         self.wake = threading.Event()
         self.plex_error = None
 
     # --- model ---
 
     def refresh(self):
-        """Przelicza wyniki tylko wtedy, gdy zmieniły się oceny. Zwraca (stany, wiersze, oceny)."""
+        """Przelicza wyniki tylko wtedy, gdy zmieniły się oceny albo watchlista. Zwraca (stany, wiersze, oceny, watchlista)."""
         states = self.store.states()
         rated = [(self.model.index[i], s["rating"]) for i, s in states.items()
                  if s["status"] == "rated" and i in self.model.index]
         rows = np.array([r for r, _ in rated], int)
         ratings = np.array([r for _, r in rated], float)
+        wanted = np.array(sorted(self.model.index[i] for i, s in states.items()
+                                 if s["status"] == "watchlist" and i in self.model.index), int)
         with self.lock:
-            version = sorted(rated)
+            version = sorted(rated), wanted.tolist()
             if version != self.seen_version:
-                self.ease = self.model.ease(rows, ratings) if len(rows) else np.zeros(len(self.model.avg))
-                self.predicted = np.clip(self.model.avg + self.model.taste(rows, ratings), 1, 10)
+                self.ease = self.model.ease(rows, ratings, wanted)
+                self.predicted = self.model.with_dem(self.model.avg + self.model.taste(rows, ratings))
+                self.tag_weights, self.tag_boost = self.model.tag_taste(rows, ratings)
                 self.seen_version = version
-        return states, rows, ratings
+        return states, rows, ratings, wanted
 
     def queue(self, n=12):
         """Najpierw filmy, które pewnie znasz: popularne i lubiane razem z tymi, które już oceniłeś/aś."""
-        states, _, _ = self.refresh()
+        states, *_ = self.refresh()
         ok = (self.model.votes >= QUEUE_MIN_VOTES) & ~np.isnan(self.ease)
         limit = time.time() - SKIP_DAYS * 86400
         for i, s in states.items():
             if i in self.model.index and not (s["status"] == "skip" and s["at"] < limit):
                 ok[self.model.index[i]] = False
         pool = np.flatnonzero(ok)
-        score = zscore(np.log(self.model.votes[pool])) + zscore(self.ease[pool])
+        score = zscore(np.log(self.model.votes[pool])) + zscore(self.ease[pool]) + TAG_WEIGHT * self.tag_boost[pool]
         ids = self.model.films["imdb_id"]
         return [ids[int(i)] for i in pool[np.argsort(-score)[:n]]]
 
@@ -210,14 +216,15 @@ class App:
         if fw.get("summary") and not POLISH.search(summary):  # Plex nie ma polskiego opisu
             summary = fw["summary"]
         self.refresh()
-        return {**{k: plex.get(k) for k in ("poster", "backdrop", "critics", "audience")},
+        tags = self.model.tags(row, self.tag_weights) if row is not None else []
+        return {"tags": tags, **{k: plex.get(k) for k in ("poster", "backdrop", "critics", "audience")},
                 "cast": plex.get("cast", []), "imdb_id": imdb_id, "summary": summary,
                 "title": plex.get("title") or base.get("title") or state.get("title") or imdb_id,
                 "original": base.get("original"), "year": base.get("year") or plex.get("year") or state.get("year"),
                 "runtime": base.get("runtime") or plex.get("runtime"), "genres": base.get("genres") or [],
                 "director": base.get("director") or plex.get("director"),
                 "imdb": plex.get("imdb") or (round(base["avg"], 1) if base else None),
-                "filmweb": fw.get("rating"), "predicted": self.guess(imdb_id),
+                "filmweb": fw.get("rating"), "dem": self.dem.get(imdb_id), "predicted": self.guess(imdb_id),
                 "status": state.get("status"), "rating": state.get("rating"), "review": state.get("review", "")}
 
     def _load_scenes(self, imdb_id):
@@ -296,11 +303,12 @@ class App:
         part = DATA / "app.csv.part"
         with open(part, "w", newline="", encoding="utf-8") as f:
             out = csv.writer(f)
-            out.writerow(export_plex.FIELDS)
+            out.writerow([*export_plex.FIELDS, "watchlist"])
             for i, s in self.store.states().items():
-                if s["status"] in ("rated", "no"):  # „nie chcę” udaje obejrzany, żeby nie wracał w poleceniach
+                if s["status"] in ("rated", "no", "watchlist"):  # „nie chcę” udaje obejrzany, żeby nie wracał w poleceniach
                     out.writerow([i, s["title"] or "", s["year"] or "", s["rating"] or "",
-                                  s["at"] if s["rating"] else "", 1 if s["status"] == "no" else ""])
+                                  s["at"] if s["rating"] else "", 1 if s["status"] == "no" else "",
+                                  1 if s["status"] == "watchlist" else ""])
         part.replace(DATA / "app.csv")
 
     def decide(self, body):
@@ -339,7 +347,7 @@ class App:
                 "plex_error": self.plex_error}
 
     def listing(self, status):
-        states, _, _ = self.refresh()
+        states, *_ = self.refresh()
         out = []
         for i, s in states.items():
             if s["status"] == status:
@@ -350,6 +358,17 @@ class App:
         if status == "watchlist":
             out.sort(key=lambda f: -(f["predicted"] or 0))
         return out
+
+    def dem_list(self):
+        out = []
+        for i, rating in self.dem.items():
+            row = self.model.index.get(i)
+            films = self.model.films
+            out.append({"imdb_id": i, "rating": rating, "predicted": None,
+                        "title": self.polish(row) if row is not None else i,
+                        "year": films["year"][row] if row is not None else None,
+                        "runtime": films["runtime"][row] if row is not None else None})
+        return sorted(out, key=lambda f: -f["rating"])
 
     def polish(self, row):
         imdb_id = self.model.films["imdb_id"][row]
@@ -362,14 +381,15 @@ class App:
         films, n = self.model.films, min(number("n") or 24, 120)
         allowed = filter_films(films, [q["genre"]] if q.get("genre") else [], runtime=(None, number("max_runtime")),
                                year=(number("min_year"), number("max_year")))
-        states, rows, ratings = self.refresh()
+        states, rows, ratings, wanted = self.refresh()
         if not len(rows):
             return {"ratings": 0, "items": []}
         exclude = [self.model.index[i] for i, s in states.items() if s["status"] != "skip" and i in self.model.index]
-        picked = self.model.recommend(rows, ratings, exclude, allowed, n, explore=q.get("explore") != "0")
+        picked = self.model.recommend(rows, ratings, exclude, allowed, n, q.get("explore") != "0", wanted)
         return {"ratings": len(rows), "taste": len(rows) >= MIN_RATINGS_FOR_TASTE, "items": [
             {"imdb_id": films["imdb_id"][i], "title": self.polish(i), "year": films["year"][i],
              "runtime": films["runtime"][i], "predicted": round(p, 1), "experiment": fresh,
+             "tags": self.model.tags(i, self.tag_weights, 5),
              "because": [self.polish(j) for j in self.model.because(i, rows, ratings)]} for i, p, fresh in picked]}
 
 
@@ -377,7 +397,7 @@ def make_handler(app):
     film_id = r"(tt\d{5,12})"
     gets = [(r"/api/queue", lambda: app.queue()), (r"/api/status", lambda: app.status()),
             (r"/api/recommended(?:\?(.*))?", lambda q: app.recommended(q)),
-            (r"/api/list/(rated|watchlist|no)", lambda s: app.listing(s)),
+            (r"/api/list/dem", lambda: app.dem_list()), (r"/api/list/(rated|watchlist|no)", lambda s: app.listing(s)),
             (rf"/api/film/{film_id}", lambda i: app.film(i)), (rf"/api/scenes/{film_id}", lambda i: app.scenes(i))]
     posts = {"/api/decide": app.decide, "/api/undo": app.undo}
 
@@ -408,7 +428,8 @@ def make_handler(app):
         def allowed(self):
             # Obca strona otwarta w przeglądarce nie może czytać ani zmieniać ocen (DNS rebinding, CSRF).
             port = self.server.server_port
-            if self.headers.get("Host") in (f"127.0.0.1:{port}", f"localhost:{port}"):
+            extra = os.environ.get("APP_HOSTS", "").split(",")  # np. adres serwera w sieci domowej (Docker)
+            if self.headers.get("Host") in (f"127.0.0.1:{port}", f"localhost:{port}", *filter(None, extra)):
                 return True
             self.reply(403, {"error": "niedozwolony adres"})
 
@@ -444,7 +465,7 @@ def make_handler(app):
 
 def main():
     app = App(rate_plex.get_token(), Model(), Store(DATA / "app.db"))
-    server = ThreadingHTTPServer(("127.0.0.1", PORT), make_handler(app))
+    server = ThreadingHTTPServer((os.environ.get("BIND", "127.0.0.1"), PORT), make_handler(app))
 
     def load():
         try:

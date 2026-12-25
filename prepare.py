@@ -83,12 +83,14 @@ def movielens_ids(links):
 
 
 def build_tags():
-    scores, links = unzip(fetch(ML + "ml-25m.zip"), "ml-25m/genome-scores.csv", "ml-25m/links.csv")
+    scores, links, names = unzip(fetch(ML + "ml-25m.zip"), "ml-25m/genome-scores.csv", "ml-25m/links.csv",
+                                 "ml-25m/genome-tags.csv")
     df = pl.read_csv(scores, schema_overrides={"relevance": pl.Float32}).sort("movieId", "tagId")
     movies = df["movieId"].unique(maintain_order=True)
     matrix = df["relevance"].to_numpy().reshape(len(movies), -1)
     ids = pl.DataFrame({"movieId": movies}).join(movielens_ids(links), on="movieId", how="left", maintain_order="left")
-    np.savez(DATA / "tags.npz", ids=ids["imdb_id"].to_numpy().astype("U12"), matrix=matrix)
+    np.savez(DATA / "tags.npz", ids=ids["imdb_id"].to_numpy().astype("U12"), matrix=matrix,
+             names=pl.read_csv(names).sort("tagId")["tag"].to_numpy().astype(str))
     print("tagi:", matrix.shape)
 
 
@@ -160,7 +162,7 @@ if __name__ == "__main__":
     refresh = "--refresh" in sys.argv
     build_catalog(force=refresh)
     build_filmweb()
-    if not (DATA / "tags.npz").exists():
+    if not (DATA / "tags.npz").exists() or "names" not in np.load(DATA / "tags.npz"):
         build_tags()
     if not (DATA / "ease.npy").exists():
         build_ease()

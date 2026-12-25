@@ -40,7 +40,37 @@ Mniej niż 30 ocen: `recommend.py --survey` (40 znanych filmów, oceny trafiają
 - Przy starcie pobiera nowe oceny i watchlistę z Plexa. Film usunięty z watchlisty w Plexie trzeba usunąć też tutaj.
 - `recommend.py` i `evaluate.py` czytają te oceny z `data/app.csv`.
 
+Oceny krytyka Jakuba Dębskiego (Filmweb `dem3000`, zakładka „Dem” i ocena na karcie): `.venv/bin/python refresh_dem.py`.
+Same oceny widzi tylko zalogowany znajomy, więc skrypt pobiera je przez ego-browser, w którym jesteś zalogowany na Filmwebie
+(przy kolejnym uruchomieniu tylko nowe i zmienione). Wynik: `data/dem.csv`, potem uruchom `app.py` ponownie.
+
 Kopia zapasowa recenzji i odrzuconych filmów: plik `data/app.db`.
+
+## Docker (np. Unraid)
+
+Model buduje się na Macu, na serwer idzie gotowy katalog `data/` (bez `data/raw`). Najpierw zamknij aplikację na Macu,
+żeby `data/app.db` było spójne.
+
+```bash
+# na Macu, w katalogu projektu
+rsync -av --exclude .git --exclude .venv --exclude __pycache__ --exclude data/raw ./ root@IP:/mnt/user/appdata/movie-matching/
+
+# na Unraidzie (SSH albo terminal w panelu)
+cd /mnt/user/appdata/movie-matching
+(umask 077; read -rsp "Token Plexa: " t; echo "PLEX_TOKEN=$t" > .env); echo
+chown -R 99:100 data
+docker build -t movie-matching .
+docker run -d --name movie-matching --init --restart unless-stopped --user 99:100 \
+  -p 8765:8765 -e APP_HOSTS=IP:8765 --env-file .env -v "$PWD/data:/app/data" movie-matching
+```
+
+`IP` to adres Unraida dokładnie taki, jak w pasku przeglądarki (kilka adresów po przecinku). Aplikacja nie ma logowania:
+każdy w sieci domowej może zmieniać oceny, także na koncie Plex. Nie wystawiaj jej do internetu.
+
+- Aktualizacja kodu: powtórz `rsync` bez `data/` (`--exclude data`), potem `docker build`, `docker rm -f movie-matching`
+  i `docker run`.
+- Nowości z IMDb: `docker exec movie-matching python prepare.py --refresh`, potem `docker restart movie-matching`.
+- Od teraz baza ocen żyje na serwerze: nie nadpisuj jej starą kopią z Maca.
 
 ## Przykłady
 
@@ -54,11 +84,17 @@ Możesz też otworzyć projekt w agencie i napisać „coś lekkiego, do 100 min
 
 ## Jak to działa
 
-1. **Kandydaci**: EASE na 15,6 mln polubień z MovieLens 32M wybiera 300 filmów.
+1. **Kandydaci**: EASE na 15,6 mln polubień z MovieLens 32M wybiera 300 filmów na podstawie tych, które oceniasz
+   co najmniej na swoją średnią. Film z watchlisty liczy się jak pół polubionego.
 2. **Twój gust**: regresja grzbietowa przewiduje odchylenie Twojej oceny od średniej IMDb z gatunków, tagów,
-   twórców, roku i długości. Włącza się od 30 ocen.
-3. **Lista**: bez obejrzanych, z karą za podobieństwo. Co piąte miejsce to nowość (od 2023), której MovieLens nie zna.
-4. **LLM**: agent zamienia prośbę na filtry i uzasadnia wybór, ale nie ocenia filmów.
+   twórców, roku i długości. Włącza się od 30 ocen, ale przy kilkudziesięciu prawie nic jeszcze nie wnosi.
+3. **Dem**: ten sam model uczy się na jego ocenach, co ceni wyżej niż IMDb, więc doradza też przy filmach, których nie ocenił.
+   Dla ocenionych liczy się średnia przewidywania i prawdziwej oceny. Waga jest mała (`DEM_WEIGHT`) i ma górny limit
+   (`DEM_LIMIT`), więc nawet 0/10 od Dema nie skreśla filmu. Bez `data/dem.csv` ten krok znika.
+4. **Tagi**: filmy z IMDb powyżej 7,5 i min. 50 tys. głosów dostają premię (w „Dla Ciebie” i przy ocenianiu) za tagi
+   częste w filmach, które wysoko oceniasz. Tagi są widoczne w aplikacji, Twoje podświetlone.
+5. **Lista**: bez obejrzanych, z karą za podobieństwo. Co piąte miejsce to nowość (od 2023), której MovieLens nie zna.
+6. **LLM**: agent zamienia prośbę na filtry i uzasadnia wybór, ale nie ocenia filmów.
 
 ## Wynik testu
 
@@ -68,10 +104,23 @@ Możesz też otworzyć projekt w agencie i napisać „coś lekkiego, do 100 min
 |---|---|---|
 | najwyżej oceniane w ulubionych gatunkach | 0,84 | 2,32 |
 | sam EASE | 2,04 | 6,07 |
-| EASE + gust | 2,05 | 6,26 |
+| EASE + gust + tagi | 2,02 | 6,22 |
 
 Prawie całą przewagę daje EASE. Model gustu trochę lepiej odróżnia filmy lubiane od nielubianych
 (72% wobec 67% dla średniej IMDb). Test nie obejmuje nowości, kary za podobieństwo ani użytkowników z mniej niż 100 ocenami.
+Dema i watchlisty też nie: tamte osoby ich nie mają.
+
+Na własnych danych `evaluate.py` ukrywa po 1/5 watchlisty (ok. 13 filmów) i sprawdza, ile z nich model znajdzie:
+
+| | w pierwszych 50 | w pierwszych 200 |
+|---|---|---|
+| same oceny | 0,80 | 2,80 |
+| + watchlista | 0,90 | 3,37 |
+| + Dem | 0,97 | 3,43 |
+
+Wagę Dema dobrano na 400 osobach z MovieLens: każda miała 40 ocen i „mentora” o podobnym guście. Waga 0,15-0,3 lekko
+pomagała albo nic nie zmieniała, od 0,5 zysk znikał, a mentor o przypadkowym guście przy wadze od 0,3 szkodził. Kara za popularność
+pogarszała wyniki, więc jej nie ma.
 
 ## Dane
 

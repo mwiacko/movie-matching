@@ -1,14 +1,16 @@
 """Ukrywa 20% najnowszych ocen i sprawdza, czy model je znajdzie lepiej niż prosta lista.
 
 python evaluate.py               # na Twoich ocenach
-python evaluate.py --movielens   # na użytkownikach MovieLens, których nie było w treningu
+python evaluate.py --movielens   # na użytkownikach MovieLens, których nie było w treningu (bez Dema i watchlisty)
+
+Na Twoich danych sprawdza też, czy model znajdzie ukrytą część watchlisty.
 """
 import sys
 
 import numpy as np
 import polars as pl
 
-from recommend import DATA, Model, load_ratings
+from recommend import DATA, Model, load_ratings, wanted_rows
 
 
 def genre_baseline(model, rows, ratings):
@@ -45,6 +47,26 @@ def evaluate(model, rows, ratings, watched=()):
     return out, order_quality, len(liked)
 
 
+def evaluate_watchlist(model, rows, ratings, wanted, repeats=6):
+    """Ukrywa po 1/5 watchlisty. Średnia liczba ukrytych filmów w pierwszych 50 i 200 dla kolejnych wersji modelu."""
+    known = wanted[model.film_col[wanted] >= 0]
+    dem, none, totals = model.dem, np.zeros_like(model.dem), {}
+    for seed in range(repeats):
+        for hidden in np.array_split(np.random.default_rng(seed).permutation(known), 5):
+            rest = np.setdiff1d(wanted, hidden)
+            ok = np.ones(model.films.height, bool)
+            ok[rows] = ok[rest] = False
+            for name, keep, critic in (("same oceny", [], none), ("+ watchlista", rest, none), ("+ Dem", rest, dem)):
+                model.dem = critic
+                pool, score, *_ = model.rank(rows, ratings, ok, keep)
+                order = pool[np.argsort(-score)]
+                totals.setdefault(name, []).append([np.isin(order[:k], hidden).sum() for k in (50, 200)])
+    model.dem = dem
+    print(f"\nUkryta 1/5 watchlisty (ok. {len(known) / 5:.0f} filmów)\n{'':14}trafienia w 50  w 200")
+    for name, hits in totals.items():
+        print(f"{name:14}{np.mean(hits, 0)[0]:14.2f}{np.mean(hits, 0)[1]:7.2f}")
+
+
 def report(results):
     results = [r for r in results if r]
     if not results:
@@ -66,6 +88,7 @@ def report(results):
 if __name__ == "__main__":
     model = Model()
     if "--movielens" in sys.argv:
+        model.dem[:] = 0  # Dem jest dobrany do Ciebie, nie do obcych ludzi
         held = pl.read_parquet(DATA / "holdout.parquet").join(
             model.films.with_row_index("row").select("row", "imdb_id"), on="imdb_id").sort("rated_at")
         users = [u for u in held.partition_by("userId", maintain_order=True) if u.height >= 100]
@@ -86,4 +109,8 @@ if __name__ == "__main__":
         else:
             rated = rated.sort("rated_at", nulls_last=False)
         watched = history.filter(pl.col("watched") > 0)["row"].to_numpy()
-        report([evaluate(model, rated["row"].to_numpy().astype(int), rated["rating"].to_numpy(), watched)])
+        rows, ratings, wanted = rated["row"].to_numpy().astype(int), rated["rating"].to_numpy(), wanted_rows(history)
+        if (model.film_col[wanted] >= 0).sum() >= 20:
+            evaluate_watchlist(model, rows, ratings, wanted.astype(int))
+            print()
+        report([evaluate(model, rows, ratings, watched)])

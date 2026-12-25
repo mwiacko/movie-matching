@@ -6,6 +6,8 @@ python recommend.py --survey     # mało ocen? oceń 40 znanych filmów
 import argparse
 import csv
 import json
+import mmap
+import os
 import sys
 from pathlib import Path
 
@@ -19,8 +21,15 @@ MIN_RATINGS_FOR_TASTE = 30
 TASTE_WEIGHT = 0.5
 DIVERSITY = 0.3
 EXPLORE_EVERY = 5       # co piąte miejsce to eksperyment: nowość spoza MovieLens
+TAG_MIN_IMDB = 7.5      # premia za tagi tylko dla dobrych...
+TAG_MIN_VOTES = 50_000  # ...i popularnych filmów
+TAG_WEIGHT = 1.0
+MY_TAGS = 20
+WANTED_WEIGHT = 0.5     # film z watchlisty liczy się jak pół polubionego
+DEM_WEIGHT = 0.3        # Dem doradza, nie decyduje: w teście z „mentorem” od wagi 0,5 zysk znikał
+DEM_LIMIT = 2.0         # ...i nawet skrajna ocena nie przesuwa filmu o więcej niż 0,3 * 2 odchylenia
 SCHEMA = {"imdb_id": pl.String, "title": pl.String, "year": pl.Int32, "rating": pl.Float64,
-          "rated_at": pl.Float64, "watched": pl.Int32}
+          "rated_at": pl.Float64, "watched": pl.Int32, "watchlist": pl.Int32}
 
 
 def zscore(x):
@@ -38,31 +47,92 @@ class Model:
         self.creators = self.films["creators"].fill_null([]).to_list()
         items = np.load(DATA / "ease_items.npy")
         self.b = np.load(DATA / "ease.npy", mmap_mode="r")
+        self.b._mmap.madvise(mmap.MADV_RANDOM)  # czytamy pojedyncze wiersze: bez wczytywania na zapas (RAM)
         self.col_film = np.array([self.index.get(t, -1) for t in items])  # kolumna EASE -> wiersz katalogu
         self.film_col = np.full(self.films.height, -1)
         known = self.col_film >= 0
         self.film_col[self.col_film[known]] = np.flatnonzero(known)
         self.content = self._content()
+        path = DATA / "dem.csv"  # imdb_id,rating (0-10): oceny krytyka Jakuba Dębskiego, własny plik użytkownika
+        with open(path if path.exists() else os.devnull, encoding="utf-8") as f:
+            self.dem_ratings = {r["imdb_id"]: float(r["rating"]) for r in csv.DictReader(f) if r.get("rating")}
+        self.dem = self._dem()
+
+    def _dem(self):
+        """O ile Dem ceni film wyżej niż IMDb, licząc od jego zwykłej surowości. Zera, gdy nie ma jego ocen.
+
+        Film, którego nie ocenił: przewidywanie z jego gustu. Oceniony: średnia przewidywania i prawdziwej oceny.
+        """
+        rated = [(self.index[i], r) for i, r in self.dem_ratings.items() if i in self.index]
+        if len(rated) < MIN_RATINGS_FOR_TASTE:
+            return np.zeros(self.films.height)
+        rows, ratings = np.array([i for i, _ in rated]), np.array([r for _, r in rated])
+        actual, style = ratings - self.avg[rows], self.taste(rows, ratings)
+        style -= style[rows].mean()
+        style[rows] = (style[rows] + actual - actual.mean()) / 2
+        return style
+
+    def dem_bonus(self, films):
+        return DEM_WEIGHT * np.clip(zscore(self.dem[films]), -DEM_LIMIT, DEM_LIMIT) if len(films) else np.zeros(0)
+
+    def with_dem(self, predicted):
+        """Przewidywana ocena do pokazania: Twój gust plus mała poprawka od Dema."""
+        return np.clip(predicted + DEM_WEIGHT * self.dem, 1, 10)
 
     def _content(self):
         """Cechy treści: gatunki + tagi. Każdy blok ma średnią normę wiersza ok. 1."""
         lists = self.films["genres"].to_list()
         names = sorted({g for gs in lists for g in gs if g})
-        genres = np.array([[g in gs for g in names] for gs in lists], np.float32)
-        genres -= genres.mean(0)
         z = np.load(DATA / "tags.npz")
+        matrix = z["matrix"]
         rows = np.array([self.index.get(t, -1) for t in z["ids"]])
-        tags = z["matrix"] - z["matrix"].mean(0)
+        self.tag_matrix, self.tag_names = matrix, z["names"]
+        self.tag_row = np.full(self.films.height, -1)  # wiersz katalogu -> wiersz macierzy tagów
+        self.tag_row[rows[rows >= 0]] = np.flatnonzero(rows >= 0)
+        # jedna tablica wypełniana w miejscu, bez kopii pośrednich (RAM)
+        full = np.zeros((self.films.height, len(names) + matrix.shape[1]), np.float32)
+        genres = full[:, :len(names)]
+        for column, name in enumerate(names):
+            genres[:, column] = [name in gs for gs in lists]
+        genres -= genres.mean(0)
+        tags = matrix - matrix.mean(0)
         tags /= np.sqrt((tags ** 2).sum(1).mean())
-        full = np.zeros((self.films.height, tags.shape[1]), np.float32)  # brak tagów = zera = film przeciętny
-        full[rows[rows >= 0]] = tags[rows >= 0]
-        return np.hstack([genres, full])
+        full[rows[rows >= 0], len(names):] = tags[rows >= 0]  # brak tagów = zera = film przeciętny
+        return full
 
-    def ease(self, rows, ratings):
-        """Wynik EASE dla każdego filmu; NaN = film spoza modelu (np. nowość)."""
+    def tag_taste(self, rows, ratings):
+        """(wagi moich tagów, premia 0-1 dla każdego filmu).
+
+        Waga: o ile częściej tag ma film wysoko oceniony przeze mnie niż przeciętny dobry i popularny film.
+        """
+        weights, boost = np.zeros(len(self.tag_names)), np.zeros(self.films.height)
+        good = np.flatnonzero((self.avg > TAG_MIN_IMDB) & (self.votes >= TAG_MIN_VOTES) & (self.tag_row >= 0))
+        liked = self.tag_row[rows[ratings >= ratings.mean()]] if len(rows) else rows
+        liked = liked[liked >= 0]
+        if not len(liked) or not len(good):
+            return weights, boost
+        diff = self.tag_matrix[liked].mean(0) - self.tag_matrix[self.tag_row[good]].mean(0)
+        top = np.argsort(-diff)[:MY_TAGS]
+        weights[top] = np.maximum(diff[top], 0)
+        match = self.tag_matrix[self.tag_row[good]] @ weights
+        middle = np.median(match)  # premia tylko za dopasowanie lepsze niż przeciętne
+        boost[good] = np.clip((match - middle) / (match.max() - middle + 1e-9), 0, 1)
+        return weights, boost
+
+    def tags(self, row, weights, n=8):
+        """Najmocniejsze tagi filmu; mine = jeden z moich."""
+        i = self.tag_row[row]
+        if i < 0:
+            return []
+        relevance = self.tag_matrix[i]
+        return [{"name": str(self.tag_names[t]), "mine": bool(weights[t] > 0)}
+                for t in np.argsort(-relevance)[:n] if relevance[t] >= 0.5]
+
+    def ease(self, rows, ratings, wanted=()):
+        """Wynik EASE dla każdego filmu; NaN = film spoza modelu (np. nowość). wanted = wiersze z watchlisty."""
         liked = rows[ratings >= ratings.mean()] if len(rows) else rows
-        cols = self.film_col[liked]
-        score = np.asarray(self.b[np.sort(cols[cols >= 0])]).sum(0)
+        cols = [np.sort(c[c >= 0]) for c in (self.film_col[liked], self.film_col[np.asarray(wanted, int)])]
+        score = np.asarray(self.b[cols[0]]).sum(0) + WANTED_WEIGHT * np.asarray(self.b[cols[1]]).sum(0)
         out = np.full(self.films.height, np.nan)
         known = self.col_film >= 0
         out[self.col_film[known]] = score[known]
@@ -86,40 +156,52 @@ class Model:
             zscore(self.avg), zscore(np.log(self.votes)),
             zscore(self.films["year"].to_numpy().astype(float)),
             zscore(self.films["runtime"].fill_null(100).clip(40, 240).to_numpy().astype(float))]) * 0.5
-        x = np.hstack([self.content, people, numeric.astype(np.float32)])
-        ridge = RidgeCV(alphas=np.logspace(-1, 3, 13)).fit(x[rows], ratings - self.avg[rows])
-        return ridge.predict(x)
+        blocks = [self.content, people, numeric.astype(np.float32)]
+        ridge = RidgeCV(alphas=np.logspace(-1, 3, 13)).fit(
+            np.hstack([b[rows] for b in blocks]), ratings - self.avg[rows])
+        # to samo co predict() na sklejonej macierzy, ale bez sklejania wszystkich filmów (RAM)
+        out, start = np.full(self.films.height, ridge.intercept_), 0
+        for b in blocks:
+            out += b @ ridge.coef_[start:start + b.shape[1]].astype(np.float32)
+            start += b.shape[1]
+        return out
 
-    def rank(self, rows, ratings, ok):
-        """300 kandydatów z EASE i ich wynik po uwzględnieniu gustu, plus przewidywane oceny i maska znanych EASE."""
-        ease = self.ease(rows, ratings)
+    def rank(self, rows, ratings, ok, wanted=()):
+        """300 kandydatów z EASE i ich wynik po uwzględnieniu gustu, plus oceny z Twojego gustu i maska znanych EASE."""
+        ease = self.ease(rows, ratings, wanted)
         predicted = np.clip(self.avg + self.taste(rows, ratings), 0, 10)
         pool = np.flatnonzero(ok & ~np.isnan(ease))
         pool = pool[np.argsort(-ease[pool])[:CANDIDATES]]
         score = zscore(ease[pool]) + TASTE_WEIGHT * zscore(predicted[pool]) if len(pool) else ease[pool]
+        score = score + TAG_WEIGHT * self.tag_taste(rows, ratings)[1][pool] + self.dem_bonus(pool)
         return pool, score, predicted, ~np.isnan(ease)
 
-    def recommend(self, rows, ratings, exclude, allowed, n, explore=True):
+    def recommend(self, rows, ratings, exclude, allowed, n, explore=True, wanted=()):
         """Zwraca [(wiersz, przewidywana ocena, czy eksperyment)]."""
         ok = allowed.copy()
         ok[exclude] = False
-        pool, score, predicted, known = self.rank(rows, ratings, ok)
+        pool, score, predicted, known = self.rank(rows, ratings, ok, wanted)
         # Nowości: EASE ich nie zna, więc liczy się treść, twórcy i ostrożna średnia IMDb.
         fresh = np.flatnonzero(ok & ~known & (self.films["year"].to_numpy() >= 2023) & (self.votes >= 5000))
         predicted[fresh] += self.weighted[fresh] - self.avg[fresh]
         profile = self.content[rows].T @ (ratings - ratings.mean())
-        fresh_score = zscore(predicted[fresh]) + 0.5 * zscore(self.content[fresh] @ profile) if len(fresh) else fresh
+        profile += WANTED_WEIGHT * self.content[np.asarray(wanted, int)].sum(0)
+        fresh_score = (zscore(predicted[fresh]) + 0.5 * zscore(self.content[fresh] @ profile)
+                       + self.dem_bonus(fresh)) if len(fresh) else fresh
+        predicted = self.with_dem(predicted)
 
-        unit = self.content / (np.linalg.norm(self.content, axis=1, keepdims=True) + 1e-9)
+        # einsum zamiast linalg.norm: bez tymczasowej kopii macierzy
+        norm = np.sqrt(np.einsum("ij,ij->i", self.content, self.content))[:, None] + 1e-9
+        unit = lambda i: self.content[i] / norm[i]  # tylko potrzebne wiersze, nie kopia całej macierzy
         chosen = []
         for slot in range(1, n + 1):
-            is_fresh = explore and slot % EXPLORE_EVERY == 0 and len(fresh) > 0
+            is_fresh = explore and len(fresh) > 0 and (slot % EXPLORE_EVERY == 0 or not len(pool))
             if not is_fresh and not len(pool):
                 break
             films, base = (fresh, fresh_score) if is_fresh else (pool, score)
             penalty = 0
             if chosen:  # MMR: kara za podobieństwo do najbliższego już wybranego
-                penalty = (unit[films] @ unit[[c[0] for c in chosen]].T).max(1)
+                penalty = (unit(films) @ unit([c[0] for c in chosen]).T).max(1)
             best = int(np.argmax((1 - DIVERSITY) * base - DIVERSITY * 3 * penalty))
             chosen.append((int(films[best]), float(predicted[films[best]]), is_fresh))
             if is_fresh:
@@ -189,7 +271,13 @@ def load_ratings(films, paths):
     return df.drop_nulls("row").sort("rated_at", nulls_last=False, maintain_order=True).group_by(
         "row", maintain_order=True).agg(pl.col("rating").drop_nulls().last(), pl.col("rated_at").drop_nulls().last(),
                                         pl.col("watched").max().fill_null(0),
+                                        pl.col("watchlist").max().fill_null(0),
                                         in_plex=pl.col("watched").is_not_null().any())
+
+
+def wanted_rows(history):
+    """Watchlista bez filmów już ocenionych lub obejrzanych."""
+    return history.filter(pl.col("watchlist") > 0, pl.col("watched") == 0, pl.col("rating").is_null())["row"].to_numpy()
 
 
 def survey(model, seen, path):
@@ -269,11 +357,13 @@ def main():
     if len(rows) < MIN_RATINGS_FOR_TASTE:
         print(f"Tylko {len(rows)} ocen: działa sam EASE. Dołóż oceny przez --survey.", file=sys.stderr)
     out = []
-    for film, predicted, fresh in model.recommend(rows, ratings, seen, allowed, a.n, not a.no_explore):
+    for film, predicted, fresh in model.recommend(rows, ratings, seen, allowed, a.n, not a.no_explore,
+                                                   wanted_rows(history)):
         f = films.row(film, named=True)
         out.append({"imdb_id": f["imdb_id"], "title": f["title"], "year": f["year"], "runtime": f["runtime"],
                     "genres": f["genres"], "director": f["director"], "imdb": round(f["avg"], 1),
-                    "predicted": round(predicted, 1), "experiment": fresh,
+                    "predicted": round(predicted, 1), "dem": model.dem_ratings.get(f["imdb_id"]), "experiment": fresh,
+                    "tags": [t["name"] for t in model.tags(film, model.tag_taste(rows, ratings)[0])],
                     "because": [films["title"][i] for i in model.because(film, rows, ratings)]})
     if a.json:
         return print(json.dumps(out, ensure_ascii=False, indent=1))
@@ -282,6 +372,7 @@ def main():
     for i, f in enumerate(out, 1):
         print(f"{i:2}. {f['title']} ({f['year']}), {f['runtime'] or '?'} min, {'/'.join(f['genres'])}, "
               f"reż. {f['director'] or '?'}\n    IMDb {f['imdb']}, dla Ciebie ok. {f['predicted']}"
+              f"{', Dem ' + format(f['dem'], 'g') if f['dem'] is not None else ''}"
               f"{', EKSPERYMENT' if f['experiment'] else ''}"
               f"{'. Bo: ' + ', '.join(f['because']) if f['because'] else ''}")
 
