@@ -75,6 +75,12 @@ textarea { width: 100%; min-height: 96px; resize: vertical; border-radius: 12px;
 .tile { text-align: left; display: flex; flex-direction: column; justify-content: flex-start; padding: 0; }
 .tile .poster { border-radius: 10px; box-shadow: none; transition: transform .2s; margin-bottom: 9px; } .tile:hover .poster { transform: translateY(-4px); }
 .tile b { display: block; line-height: 1.3; } .tile span { display: block; color: var(--dim); font-size: 14px; line-height: 1.4; } .tile .mine { color: var(--star); }
+.lead h1 { font-size: clamp(26px, 3vw, 36px); } .lead p { color: var(--dim); margin-top: 6px; max-width: 68ch; }
+.filters { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 18px; align-items: center; }
+.filters label { display: flex; gap: 8px; align-items: center; color: var(--dim); }
+.filters select { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
+.filters input { width: 18px; height: 18px; accent-color: var(--star); }
+.why { margin: 0 0 18px; padding: 12px 16px; border-radius: 12px; background: #f0b4291f; max-width: 62ch; }
 .empty { margin: auto; text-align: center; color: var(--dim); max-width: 46ch; } .empty .btn { margin-top: 16px; color: var(--text); }
 #toast { position: fixed; left: 50%; bottom: 26px; transform: translate(-50%, 90px); opacity: 0; background: #2a2f3a; border: 1px solid #ffffff24; border-radius: 14px; padding: 12px 18px; display: flex; gap: 16px; align-items: center; transition: .28s cubic-bezier(.2,.9,.3,1.2); max-width: calc(100vw - 32px); visibility: hidden; }
 #toast.on { transform: translate(-50%, 0); opacity: 1; visibility: visible; }
@@ -97,7 +103,7 @@ dialog video, dialog img { display: block; max-width: 100%; max-height: 86dvh; }
   <nav aria-label="Widoki">
     <button data-view="queue">Oceniaj</button>
     <button data-view="watchlist">Do obejrzenia<span></span></button>
-    <button data-view="recommended">Polecane</button>
+    <button data-view="recommended">Dla Ciebie</button>
     <button data-view="rated">Ocenione<span></span></button>
     <button data-view="no">Odrzucone<span></span></button>
   </nav>
@@ -158,7 +164,7 @@ async function next() {
   queue = queue.filter(id => !done.has(id));
   if (!queue.length) { show(empty('Szukam filmów, które możesz znać…')); await refill(); }
   if (mine !== ticket) return;
-  if (!queue.length) return show(empty('To wszystkie znane filmy z katalogu. Pominięte wrócą po 30 dniach.', 'Zobacz polecane', () => go('recommended')));
+  if (!queue.length) return show(empty('To wszystkie znane filmy z katalogu. Pominięte wrócą po 30 dniach.', 'Zobacz filmy dla Ciebie', () => go('recommended')));
   await card(queue[0]);
 }
 
@@ -171,12 +177,13 @@ async function card(id, back) {
   current = f; glow(f); scenes(id).catch(() => {});
   const score = (v, label) => v != null && h('div', {}, h('b', {}, v), h('span', {}, label));
   const pct = v => v == null ? null : Math.round(v * 10) + '%';
-  const act = (label, key, cls, fn) => { keys[key] = fn; return h('button.btn' + cls, { onclick: fn }, label, h('kbd', { ariaHidden: 'true' }, key === ' ' ? 'spacja' : key.toUpperCase())); };
+  const act = (label, key, cls, fn) => { keys[key] = fn; return h('button.btn' + cls, { onclick: fn }, label, h('kbd', { ariaHidden: 'true' }, { ' ': 'spacja', Escape: 'Esc' }[key] || key.toUpperCase())); };
   show();
   main.append(h('article.film', {}, posterOf(f), h('div', {},
     h('h1', {}, f.title),
     h('p.meta', {}, f.original && f.original !== f.title ? f.original + ' · ' : '', facts(f)),
     h('div.scores', {}, score(num(f.filmweb), 'Filmweb'), score(num(f.imdb), 'IMDb'), score(pct(f.critics), 'RT krytycy'), score(pct(f.audience), 'RT widzowie')),
+    back === 'recommended' && why.has(id) && h('p.why', {}, why.get(id)),
     h('p.summary', {}, f.summary || 'Brak opisu.'),
     h('div.actions', {},
       act('Oglądałem, oceń', 'o', '.main', () => rate(f, back)),
@@ -269,25 +276,58 @@ const lazy = new IntersectionObserver(seen => seen.filter(e => e.isIntersecting)
   film(target.dataset.id).then(f => { target.querySelector('.poster').replaceWith(posterOf(f)); target.querySelector('b').textContent = f.title; }).catch(() => {});
 }), { rootMargin: '300px' });
 
+const tiles = (items, name) => items.map(f => {
+  const tile = h('button.tile', { onclick: () => card(f.imdb_id, name) }, h('div.poster', {}, ''), h('b', {}, f.title || f.imdb_id),
+    h('span', {}, [f.year, f.runtime && f.runtime + ' min'].filter(Boolean).join(' · ')),
+    f.rating ? h('span.mine', {}, `★ ${f.rating}/10`) : f.predicted && name !== 'no' && h('span', {}, `dla Ciebie ok. ${num(f.predicted)}`),
+    f.review && h('span', {}, f.review.length > 90 ? f.review.slice(0, 90) + '…' : f.review),
+    f.experiment && h('span', {}, 'Nowość, eksperyment'),
+    f.because?.length ? h('span', {}, 'Bo lubisz: ' + f.because.join(', ')) : null);
+  tile.dataset.id = f.imdb_id; lazy.observe(tile); return tile;
+});
+
+// Polecenia z lokalnego modelu, niezależne od Plexa
+const why = new Map(), wish = { genre: '', max_runtime: '', years: '', explore: true, n: 24 };
+const reasons = f => `Model przewiduje, że dasz ok. ${num(f.predicted)}.` + (f.because.length ? ` Bo lubisz: ${f.because.join(', ')}.` : '') + (f.experiment ? ' To nowość, więc przewidywanie jest mniej pewne.' : '');
+async function recommended() {
+  const mine = ++ticket, results = h('div', { ariaLive: 'polite' }), lead = h('p', {}, 'Liczę…');
+  const pick = (label, key, options) => h('label', {}, label, h('select', { onchange() { wish[key] = this.value; wish.n = 24; load(); } }, options.map(([v, t]) => h('option', { value: v, selected: wish[key] === v }, t))));
+  const genres = Object.entries(GENRES).filter(([g]) => g !== 'News').sort((a, b) => a[1].localeCompare(b[1], 'pl'));
+  $('#glow').style.backgroundImage = '';
+  show(h('div.lead', {}, h('h1', {}, 'Dla Ciebie'), lead, h('div.filters', {},
+    pick('Gatunek', 'genre', [['', 'dowolny'], ...genres]),
+    pick('Długość', 'max_runtime', [['', 'dowolna'], ['90', 'do 90 min'], ['100', 'do 100 min'], ['120', 'do 2 godzin'], ['150', 'do 2,5 godziny']]),
+    pick('Lata', 'years', [['', 'dowolne'], ['2020-', 'od 2020'], ['2010-2019', '2010-2019'], ['2000-2009', '2000-2009'], ['1980-1999', '1980-1999'], ['-1979', 'przed 1980']]),
+    h('label', {}, h('input', { type: 'checkbox', checked: wish.explore, onchange() { wish.explore = this.checked; load(); } }), 'Dorzucaj nowości'))), results);
+  let run = 0;
+  async function load() {
+    const me = ++run, [from, to] = wish.years ? wish.years.split('-') : ['', ''];
+    results.style.opacity = .5;
+    let r;
+    try { r = await api('recommended?' + new URLSearchParams({ genre: wish.genre, max_runtime: wish.max_runtime, min_year: from, max_year: to, explore: wish.explore ? 1 : 0, n: wish.n })); }
+    catch (e) { if (mine === ticket && me === run) { results.style.opacity = 1; results.replaceChildren(empty(e.message, 'Spróbuj ponownie', load)); } return; }
+    if (mine !== ticket || me !== run) return;
+    results.style.opacity = 1;
+    lead.textContent = `Wybrane przez Twój lokalny model na podstawie ocen: ${r.ratings}. Plex nie ma na to wpływu.` + (r.ratings && !r.taste ? ' Od 30 ocen model zacznie też uczyć się Twojego gustu.' : '');
+    r.items.forEach(f => why.set(f.imdb_id, reasons(f)));
+    if (!r.items.length) return results.replaceChildren(empty(r.ratings ? 'Nic nie pasuje do tych filtrów. Zmień gatunek, długość albo lata.' : 'Oceń kilka filmów, żeby dostać polecenia.', !r.ratings && 'Oceniaj filmy', () => go('queue')));
+    results.replaceChildren(h('div.grid', {}, tiles(r.items, 'recommended')),
+      ...(r.items.length >= wish.n && wish.n < 120 ? [h('p.empty', {}, h('button.btn', { onclick() { wish.n += 24; load(); } }, 'Pokaż więcej'))] : []));
+  }
+  await load();
+}
+
 async function list(name) {
   const mine = ++ticket;
   show(empty('Wczytuję…')); $('#glow').style.backgroundImage = '';
   let items;
-  try { items = await api(name === 'recommended' ? 'recommended' : 'list/' + name); } catch (e) { if (mine === ticket) show(empty(e.message, 'Spróbuj ponownie', () => list(name))); return; }
+  try { items = await api('list/' + name); } catch (e) { if (mine === ticket) show(empty(e.message, 'Spróbuj ponownie', () => list(name))); return; }
   if (mine !== ticket) return;
-  if (!items.length) return show(empty({ watchlist: 'Nic tu jeszcze nie ma. Filmy trafią tu po kliknięciu „Chcę obejrzeć”.', rated: 'Nie masz jeszcze ocen.', no: 'Niczego nie odrzucono.', recommended: 'Oceń kilka filmów, żeby dostać polecenia.' }[name], 'Oceniaj filmy', () => go('queue')));
-  show(h('div.grid', {}, items.map(f => {
-    const tile = h('button.tile', { onclick: () => card(f.imdb_id, name) }, h('div.poster', {}, ''), h('b', {}, f.title || f.imdb_id),
-      h('span', {}, [f.year, f.runtime && f.runtime + ' min'].filter(Boolean).join(' · ')),
-      f.rating ? h('span.mine', {}, `★ ${f.rating}/10`) : f.predicted && name !== 'no' && h('span', {}, `dla Ciebie ok. ${num(f.predicted)}`),
-      f.review && h('span', {}, f.review.length > 90 ? f.review.slice(0, 90) + '…' : f.review),
-      f.experiment && h('span', {}, 'Nowość, eksperyment'),
-      f.because?.length ? h('span', {}, 'Bo lubisz: ' + f.because.join(', ')) : null);
-    tile.dataset.id = f.imdb_id; lazy.observe(tile); return tile;
-  })));
+  if (!items.length) return show(empty({ watchlist: 'Nic tu jeszcze nie ma. Filmy trafią tu po kliknięciu „Chcę obejrzeć”.', rated: 'Nie masz jeszcze ocen.', no: 'Niczego nie odrzucono.' }[name], 'Oceniaj filmy', () => go('queue')));
+  show(h('div.grid', {}, tiles(items, name)));
 }
 function mark() { document.querySelectorAll('nav button').forEach(b => b.dataset.view === view ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')); }
-function go(name) { view = name; mark(); name === 'queue' ? next().catch(e => show(empty(e.message, 'Spróbuj ponownie', () => go('queue')))) : list(name); }
+function go(name) { view = name; mark(); name === 'queue' ? next().catch(e => show(empty(e.message, 'Spróbuj ponownie', () => go('queue')))) : name === 'recommended' ? recommended() : list(name); }
 document.querySelectorAll('nav button').forEach(b => b.onclick = () => go(b.dataset.view));
 
 addEventListener('keydown', e => {

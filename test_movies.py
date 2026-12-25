@@ -14,7 +14,7 @@ import app
 import export_plex
 import rate_plex
 from prepare import train_ease
-from recommend import load_ratings
+from recommend import filter_films, load_ratings
 
 FILMS = [
     {"title": "Skazani na Shawshank", "originalTitle": "The Shawshank Redemption", "year": 1994, "userRating": 9.0,
@@ -127,6 +127,19 @@ def test_cloud_ratings():
                     "watched": ""}], got
 
 
+def test_filters():
+    films = pl.DataFrame({"genres": [["Comedy"], ["Drama", "Comedy"], ["Drama"], ["Comedy"]],
+                          "runtime": [90, 130, 95, None], "year": [1999, 2005, 2010, 2020]})
+    assert filter_films(films).tolist() == [True] * 4
+    assert filter_films(films, ["comedy"], runtime=(None, 100)).tolist() == [True, False, False, False]
+    assert filter_films(films, [], ["Comedy"], year=(2005, 2010)).tolist() == [False, False, True, False]
+    try:
+        filter_films(films, ["foo"])
+        assert False
+    except ValueError:
+        pass
+
+
 def test_app_sync_and_undo():
     plex = {"rating": None, "listed": False}
 
@@ -180,5 +193,6 @@ if __name__ == "__main__":
     test_ease()
     test_rate_plex()
     test_cloud_ratings()
+    test_filters()
     test_app_sync_and_undo()
     print("ok")

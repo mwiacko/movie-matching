@@ -129,7 +129,7 @@ class Model:
         return chosen
 
     def because(self, film, rows, ratings, k=2):
-        """Lubiane filmy, które najbardziej wpłynęły na polecenie (EASE) albo są najbardziej podobne (nowości)."""
+        """Wiersze lubianych filmów, które najbardziej wpłynęły na polecenie (EASE) albo są najbardziej podobne (nowości)."""
         liked = rows[ratings >= ratings.mean()]
         col = self.film_col[film]
         if col >= 0:
@@ -138,7 +138,26 @@ class Model:
         else:
             weight = self.content[liked] @ self.content[film]
         top = np.argsort(-weight)[:k]
-        return [self.films["title"][int(liked[i])] for i in top if weight[i] > 0]
+        return [int(liked[i]) for i in top if weight[i] > 0]
+
+
+def filter_films(films, genres=(), no_genres=(), **ranges):
+    """Maska filmów spełniających filtry. ranges: kolumna=(od, do), None = bez granicy."""
+    known = {g.lower(): g for gs in films["genres"] for g in gs if g}
+    unknown = [g for g in [*genres, *no_genres] if g.lower() not in known]
+    if unknown:
+        raise ValueError(f"Nieznany gatunek {unknown}. Dostępne: {', '.join(sorted(known.values()))}")
+    ok = pl.repeat(True, pl.len())
+    for column, (low, high) in ranges.items():
+        if low is not None:
+            ok &= pl.col(column) >= low
+        if high is not None:
+            ok &= pl.col(column) <= high
+    for g in genres:
+        ok &= pl.col("genres").list.contains(known[g.lower()])
+    for g in no_genres:
+        ok &= ~pl.col("genres").list.contains(known[g.lower()])
+    return films.select(ok.fill_null(False).alias("ok"))["ok"].to_numpy().copy()
 
 
 def load_ratings(films, paths):
@@ -234,22 +253,11 @@ def main():
     if history is None or not history["rating"].count():
         sys.exit("Brak ocen. Uruchom export_plex.py albo recommend.py --survey.")
 
-    genres = {g.lower(): g for gs in films["genres"] for g in gs if g}
-    unknown = [g for g in a.genre + a.no_genre if g.lower() not in genres]
-    if unknown:
-        sys.exit(f"Nieznany gatunek {unknown}. Dostępne: {', '.join(sorted(genres.values()))}")
-    allowed = pl.lit(True)
-    for column, low, high in (("runtime", a.min_runtime, a.max_runtime), ("year", a.min_year, a.max_year),
-                              ("avg", a.min_imdb, None)):
-        if low is not None:
-            allowed &= pl.col(column) >= low
-        if high is not None:
-            allowed &= pl.col(column) <= high
-    for g in a.genre:
-        allowed &= pl.col("genres").list.contains(genres[g.lower()])
-    for g in a.no_genre:
-        allowed &= ~pl.col("genres").list.contains(genres[g.lower()])
-    allowed = films.select(pl.repeat(True, pl.len()) & allowed.fill_null(False)).to_series().to_numpy().copy()
+    try:
+        allowed = filter_films(films, a.genre, a.no_genre, runtime=(a.min_runtime, a.max_runtime),
+                               year=(a.min_year, a.max_year), avg=(a.min_imdb, None))
+    except ValueError as error:
+        sys.exit(str(error))
     if a.in_plex:
         owned = np.zeros(len(allowed), bool)
         owned[history.filter("in_plex")["row"].to_numpy()] = True
@@ -266,7 +274,7 @@ def main():
         out.append({"imdb_id": f["imdb_id"], "title": f["title"], "year": f["year"], "runtime": f["runtime"],
                     "genres": f["genres"], "director": f["director"], "imdb": round(f["avg"], 1),
                     "predicted": round(predicted, 1), "experiment": fresh,
-                    "because": model.because(film, rows, ratings)})
+                    "because": [films["title"][i] for i in model.because(film, rows, ratings)]})
     if a.json:
         return print(json.dumps(out, ensure_ascii=False, indent=1))
     if not out:

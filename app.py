@@ -15,14 +15,14 @@ import webbrowser
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import parse_qs
 
 import numpy as np
 import polars as pl
 
 import export_plex
 import rate_plex
-from recommend import DATA, Model, zscore
+from recommend import DATA, MIN_RATINGS_FOR_TASTE, Model, filter_films, zscore
 
 PORT = 8765
 PAGE = Path(__file__).parent / "app.html"
@@ -351,22 +351,32 @@ class App:
             out.sort(key=lambda f: -(f["predicted"] or 0))
         return out
 
-    def recommended(self, n=20):
+    def polish(self, row):
+        imdb_id = self.model.films["imdb_id"][row]
+        return self.filmweb.get(imdb_id, {}).get("title_pl") or self.model.films["title"][row]
+
+    def recommended(self, query=""):
+        """Polecenia z naszego modelu (recommend.py). Plex nie ma na nie wpływu."""
+        q = {k: v[0] for k, v in parse_qs(query or "").items()}
+        number = lambda name: int(q[name]) if q.get(name) else None  # zła liczba = ValueError = 400
+        films, n = self.model.films, min(number("n") or 24, 120)
+        allowed = filter_films(films, [q["genre"]] if q.get("genre") else [], runtime=(None, number("max_runtime")),
+                               year=(number("min_year"), number("max_year")))
         states, rows, ratings = self.refresh()
         if not len(rows):
-            return []
+            return {"ratings": 0, "items": []}
         exclude = [self.model.index[i] for i, s in states.items() if s["status"] != "skip" and i in self.model.index]
-        films = self.model.films
-        return [{"imdb_id": films["imdb_id"][i], "title": films["title"][i], "year": films["year"][i],
-                 "runtime": films["runtime"][i], "predicted": round(p, 1), "experiment": fresh,
-                 "because": self.model.because(i, rows, ratings)}
-                for i, p, fresh in self.model.recommend(rows, ratings, exclude, np.ones(films.height, bool), n)]
+        picked = self.model.recommend(rows, ratings, exclude, allowed, n, explore=q.get("explore") != "0")
+        return {"ratings": len(rows), "taste": len(rows) >= MIN_RATINGS_FOR_TASTE, "items": [
+            {"imdb_id": films["imdb_id"][i], "title": self.polish(i), "year": films["year"][i],
+             "runtime": films["runtime"][i], "predicted": round(p, 1), "experiment": fresh,
+             "because": [self.polish(j) for j in self.model.because(i, rows, ratings)]} for i, p, fresh in picked]}
 
 
 def make_handler(app):
     film_id = r"(tt\d{5,12})"
     gets = [(r"/api/queue", lambda: app.queue()), (r"/api/status", lambda: app.status()),
-            (r"/api/recommended", lambda: app.recommended()),
+            (r"/api/recommended(?:\?(.*))?", lambda q: app.recommended(q)),
             (r"/api/list/(rated|watchlist|no)", lambda s: app.listing(s)),
             (rf"/api/film/{film_id}", lambda i: app.film(i)), (rf"/api/scenes/{film_id}", lambda i: app.scenes(i))]
     posts = {"/api/decide": app.decide, "/api/undo": app.undo}
@@ -405,11 +415,10 @@ def make_handler(app):
         def do_GET(self):
             if not self.allowed():
                 return
-            path = urlparse(self.path).path
-            if path == "/":
+            if self.path == "/":
                 return self.reply(200, PAGE.read_bytes(), "text/html; charset=utf-8")
             for pattern, action in gets:
-                if match := re.fullmatch(pattern, path):
+                if match := re.fullmatch(pattern, self.path):
                     return self.run(action, *match.groups())
             self.reply(404, {"error": "nie ma takiej strony"})
 

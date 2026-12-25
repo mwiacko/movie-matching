@@ -36,6 +36,7 @@ Mniej niż 30 ocen: `recommend.py --survey` (40 znanych filmów, oceny trafiają
 - Karta filmu: chcę obejrzeć (W), nie chcę (N), oglądałem i oceniam (O), pomiń na 30 dni (spacja), cofnij (Z).
 - Ocena: klipy scen, kadry i klatki ze zwiastuna, gwiazdki jak w Plexie (1-9, 0 = 10), recenzja (⌘ Enter zapisuje).
 - Decyzje trafiają do `data/app.db`, a oceny i watchlista w tle także do Plexa. „Nie chcę” i recenzje zostają tylko lokalnie.
+- „Dla Ciebie”: polecenia z lokalnego modelu, niezależne od Plexa, z filtrami i uzasadnieniem. Zmieniają się po każdej ocenie.
 - Przy starcie pobiera nowe oceny i watchlistę z Plexa. Film usunięty z watchlisty w Plexie trzeba usunąć też tutaj.
 - `recommend.py` i `evaluate.py` czytają te oceny z `data/app.csv`.
 
