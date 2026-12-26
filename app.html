@@ -15,13 +15,16 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 :focus-visible { outline: 2px solid var(--star); outline-offset: 3px; border-radius: 8px; }
 #glow { position: fixed; inset: -60px; z-index: -1; background-size: cover; background-position: center; filter: blur(50px) saturate(1.2); opacity: .26; transition: background-image .6s; }
 
-header { display: flex; align-items: center; gap: 20px; padding: 14px 28px; flex-wrap: wrap; }
-nav { display: flex; gap: 4px; flex-wrap: wrap; }
-nav button { padding: 8px 14px; border-radius: 99px; color: var(--dim); }
-nav button[aria-current=page] { background: #ffffff1c; color: var(--text); }
+header { position: relative; z-index: 1; width: fit-content; max-width: calc(100% - 56px); margin: 16px auto 8px; padding: 8px; border-radius: 26px; color: #17130a; background: var(--star); }
+header :focus-visible { outline-color: #17130a; }
+nav { display: flex; gap: 4px; flex-wrap: wrap; justify-content: safe center; }
+nav button { padding: 8px 14px; border-radius: 99px; font-weight: 600; }
+nav button[aria-current=page] { background: #17130a; color: var(--star); }
 nav span { font-variant-numeric: tabular-nums; opacity: .7; margin-left: 4px; }
-#sync { margin-left: auto; color: var(--dim); font-size: 14px; }
-#sync.bad { color: var(--no); }
+/* status obok paska, żeby znikając nie zmieniał jego szerokości; błąd zostaje w pasku jako drugi wiersz */
+#sync { position: absolute; left: calc(100% + 14px); top: 50%; translate: 0 -50%; white-space: nowrap; font-size: 14px; color: var(--dim); }
+#sync:empty { display: none; }
+#sync.bad { position: static; translate: none; white-space: normal; width: 0; min-width: 100%; padding: 6px 12px 2px; text-align: center; color: #8a1c10; font-weight: 700; }
 
 main { flex: 1; width: 100%; max-width: 1180px; margin: 0 auto; padding: 12px 28px 32px; display: flex; flex-direction: column; }
 .film { display: grid; grid-template-columns: minmax(220px, 380px) 1fr; gap: 44px; align-items: center; margin: auto 0; animation: enter .38s cubic-bezier(.2,.9,.3,1.1); }
@@ -32,6 +35,18 @@ main > .out-right { animation: right .26s ease-in forwards; } main > .out-left {
 @keyframes up { to { opacity: 0; transform: translateY(-120px) scale(.95); } }
 .poster { aspect-ratio: 2/3; width: 100%; max-height: 72dvh; border-radius: 14px; background: var(--panel); object-fit: cover; box-shadow: 0 24px 60px #000a; display: grid; place-items: center; text-align: center; padding: 16px; color: var(--dim); }
 img.poster { padding: 0; }
+/* zwiastun: odtwarzacz wyrasta w tym samym miejscu (View Transitions), bez nowego okna */
+.cover, .item { position: relative; }
+video.inline { display: block; width: 100%; aspect-ratio: 16/9; max-height: 72dvh; border-radius: 14px; background: #000; box-shadow: 0 24px 60px #000a; }
+.close { display: block; margin: 10px auto 0; padding: 8px 16px; border-radius: 99px; background: #ffffff14; color: var(--dim); font-weight: 700; }
+.playing > .play, .playing .frame, .cover.playing .poster, .item.playing .tile .poster { display: none; }
+.play { padding: 10px 18px; border-radius: 99px; font-weight: 700; background: var(--star); color: #1a1300; white-space: nowrap; pointer-events: auto; }
+.cover > .play { position: absolute; left: 50%; bottom: 16px; translate: -50% 0; animation: ring 1.8s ease-out infinite; }
+@keyframes ring { from { box-shadow: 0 0 0 0 #f0b429b0; } to { box-shadow: 0 0 0 16px #f0b42900; } }
+.frame { position: absolute; inset: 0 0 auto; aspect-ratio: 2/3; pointer-events: none; }
+.frame .play { position: absolute; right: 8px; bottom: 8px; width: 38px; height: 38px; padding: 0; box-shadow: 0 4px 14px #000a; }
+.film:has(.playing) { grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); }
+.screen.playing { margin-top: 20px; }
 h1 { font-size: clamp(28px, 4vw, 46px); line-height: 1.1; letter-spacing: -.02em; text-wrap: balance; }
 .meta { color: var(--dim); margin-top: 10px; }
 .scores { display: flex; gap: 26px; margin: 22px 0; flex-wrap: wrap; }
@@ -71,19 +86,49 @@ kbd { font: 12px var(--font); border: 1px solid currentColor; border-radius: 5px
 #note b { color: var(--text); font-size: 20px; }
 textarea { width: 100%; min-height: 96px; resize: vertical; border-radius: 12px; border: 1px solid var(--line); background: #0006; color: inherit; font: inherit; padding: 12px 14px; }
 
-.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(158px, 1fr)); gap: 26px 18px; margin-top: 20px; }
-.tile { text-align: left; display: flex; flex-direction: column; justify-content: flex-start; padding: 0; }
+.item.playing { grid-column: 1/-1; justify-self: center; width: 100%; max-width: 860px; }
+.grid { grid-auto-flow: dense; display: grid; grid-template-columns: repeat(auto-fill, minmax(158px, 1fr)); gap: 26px 18px; margin-top: 20px; }
+.tile { width: 100%; text-align: left; display: flex; flex-direction: column; justify-content: flex-start; padding: 0; }
 .tile .poster { border-radius: 10px; box-shadow: none; transition: transform .2s; margin-bottom: 9px; } .tile:hover .poster { transform: translateY(-4px); }
 .tile b { display: block; line-height: 1.3; } .tile span { display: block; color: var(--dim); font-size: 14px; line-height: 1.4; } .tile .mine { color: var(--star); }
 .lead h1 { font-size: clamp(26px, 3vw, 36px); } .lead p { color: var(--dim); margin-top: 6px; max-width: 68ch; }
 .filters { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 18px; align-items: center; }
 .filters label { display: flex; gap: 8px; align-items: center; color: var(--dim); }
-.filters select { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
-.filters input { width: 18px; height: 18px; accent-color: var(--star); }
+/* listy wyboru: pigułki jak przyciski i zakładki; strzałka rysowana w CSS, bez systemowego wyglądu */
+.filters select { --caret: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='22' viewBox='0 0 22 22'%3E%3Ccircle cx='11' cy='11' r='11' fill='%23f0b429' fill-opacity='.16'/%3E%3Cpath d='M7.5 9.5 11 13l3.5-3.5' fill='none' stroke='%23f0b429' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); appearance: none; font: inherit; font-weight: 600; color: var(--text); cursor: pointer; border: 1px solid #ffffff1f; border-radius: 99px; padding: 8px 40px 8px 16px; transition: background-color .12s, border-color .12s;
+  background: #ffffff14 var(--caret) no-repeat right 8px center; }
+.filters select:hover { background-color: #ffffff26; }
+.filters select:focus-visible { border-radius: 99px; }
+.filters option { background: var(--panel); color: var(--text); }
+/* nowsze przeglądarki pozwalają ostylować także rozwiniętą listę; starsze zostają przy systemowej */
+@supports (appearance: base-select) {
+  .filters select, .filters ::picker(select) { appearance: base-select; }
+  .filters select { display: flex; align-items: center; justify-content: space-between; min-height: 0; line-height: 1.5; }
+  .filters select::picker-icon { display: none; }  /* Safari powtarzał w niej obrazek; strzałką jest tło listy */
+  .filters select:open { border-color: var(--star); }
+  .filters ::picker(select) { margin-block: 6px; padding: 6px; max-height: min(360px, 60dvh); overflow-y: auto; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 18px 50px #000b; transform-origin: top left; animation: drop .2s cubic-bezier(.2,.9,.3,1.2); }
+  /* keyframes zamiast transition: Safari zostawiał panel przezroczysty. Tu brak animacji = panel po prostu widoczny. */
+  @keyframes drop { from { opacity: 0; transform: translateY(-10px) scale(.94); } }
+  .filters option { display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 8px 12px; border-radius: 9px; background: none; font-weight: 500; white-space: nowrap; cursor: pointer; outline-offset: -2px; }
+  .filters option:hover, .filters option:focus-visible { background: #ffffff14; }
+  .filters option:checked { color: var(--star); background: #f0b4291f; }
+  .filters option::checkmark { content: "✓"; order: 1; }
+}
+/* pole wyboru jako przełącznik */
+.filters input[type=checkbox] { appearance: none; flex: none; width: 38px; height: 22px; border-radius: 99px; cursor: pointer; background: radial-gradient(circle closest-side, var(--text) 85%, #0000) left 2px center / 18px 18px no-repeat #ffffff26; transition: background-position .18s, background-color .18s; }
+.filters input[type=checkbox]:checked { background-position: right 2px center; background-color: var(--star); }
+.filters input[type=checkbox]:focus-visible { border-radius: 99px; }
+.filters label:has(input) { cursor: pointer; }
+.filters input[type=search] { font: inherit; color: var(--text); background: #ffffff14; border: 1px solid #ffffff1f; border-radius: 99px; padding: 8px 16px; min-width: 0; }
+.pins { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.pins .btn { padding: 6px 14px; border-radius: 99px; } .pins .btn[aria-pressed=true] { background: #f0b4292e; color: var(--star); border-color: var(--star); }
 .tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 18px; max-width: 62ch; }
 .tags span { padding: 2px 10px; border-radius: 99px; background: #ffffff14; font-size: 13px; color: var(--dim); }
 .tags span.mine { background: #f0b4292e; color: var(--star); }
+.tags button { padding: 2px 10px; border-radius: 99px; background: #ffffff14; font-size: 13px; color: var(--dim); } .tags button:hover { background: #ffffff26; } .tags button.mine { background: #f0b4292e; color: var(--star); }
 .tile .tags { display: flex; gap: 4px; margin: 6px 0 0; } .tile .tags span { padding: 1px 7px; font-size: 12px; }
+.pager { display: flex; justify-content: center; align-items: center; gap: 16px; color: var(--dim); font-variant-numeric: tabular-nums; }
+.pager .btn { padding: 8px 14px; }
 .why { margin: 0 0 18px; padding: 12px 16px; border-radius: 12px; background: #f0b4291f; max-width: 62ch; }
 .empty { margin: auto; text-align: center; color: var(--dim); max-width: 46ch; } .empty .btn { margin-top: 16px; color: var(--text); }
 #toast { position: fixed; left: 50%; bottom: 26px; transform: translate(-50%, 90px); opacity: 0; background: #2a2f3a; border: 1px solid #ffffff24; border-radius: 14px; padding: 12px 18px; display: flex; gap: 16px; align-items: center; transition: .28s cubic-bezier(.2,.9,.3,1.2); max-width: calc(100vw - 32px); visibility: hidden; }
@@ -91,19 +136,23 @@ textarea { width: 100%; min-height: 96px; resize: vertical; border-radius: 12px;
 #toast button { color: var(--star); font-weight: 700; white-space: nowrap; }
 dialog { margin: auto; border: 0; padding: 0; background: #000; border-radius: 14px; max-width: min(1100px, 94vw); } dialog::backdrop { background: #000c; }
 dialog video, dialog img { display: block; max-width: 100%; max-height: 86dvh; }
+@media (max-width: 1130px) {  /* brak miejsca obok paska: status jako pigułka pod nim */
+  nav button { padding: 8px 10px; font-size: 15px; }
+  #sync:not(.bad) { left: auto; right: 12px; top: calc(100% + 6px); translate: none; padding: 3px 12px; border-radius: 14px; background: var(--star); color: #17130a; }
+}
 @media (max-width: 760px) {
-  header { padding: max(8px, env(safe-area-inset-top)) 10px 6px; gap: 8px; } main { padding: 8px 16px 96px; } nav { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; } nav button { padding: 7px 10px; font-size: 15px; white-space: nowrap; } #sync:not(.bad) { display: none; }
-  .film { display: block; margin: 0; } .film .poster { float: left; width: 36%; margin: 0 14px 10px 0; border-radius: 10px; box-shadow: 0 10px 28px #0009; }
+  header { max-width: calc(100% - 20px); margin: max(10px, env(safe-area-inset-top)) auto 6px; padding: 5px; border-radius: 22px; } main { padding: 8px 16px 96px; } nav { border-radius: 99px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; } nav button { padding: 7px 10px; font-size: 15px; white-space: nowrap; } #sync:not(.bad) { display: none; }
+  .film { display: block; margin: 0; } .film .cover { float: left; width: 36%; margin: 0 14px 10px 0; } .film .cover.playing { float: none; width: 100%; margin: 0 0 14px; } .film .poster { border-radius: 10px; box-shadow: 0 10px 28px #0009; } .cover > .play { bottom: 8px; padding: 7px 12px; font-size: 13px; }
   .film h1 { font-size: 24px; } .film .meta { font-size: 14px; line-height: 1.4; margin-top: 6px; }
   .film .scores { display: grid; grid-template-columns: repeat(2, auto); justify-content: start; gap: 8px 20px; margin: 12px 0; } .film .scores b { font-size: 20px; } .film .scores span { font-size: 12px; white-space: nowrap; }
   .film .why, .film .summary, .film .tags, .film .actions { clear: both; }
   .actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 20px; } .actions .main { grid-column: 1/-1; order: -1; }
-  .film .actions { position: sticky; bottom: 0; padding: 12px 0 calc(12px + env(safe-area-inset-bottom)); background: linear-gradient(transparent, #0f1115 18%); } main:has(.film) { padding-bottom: 0; } .film .btn { background-color: #2a2f3a; padding: 11px 6px; font-size: 14px; line-height: 1.25; } .film .btn.main { background-color: var(--star); } #toast { bottom: auto; top: 58px; transform: translate(-50%, -90px); }
+  .film .actions { position: sticky; bottom: 0; padding: 12px 0 calc(12px + env(safe-area-inset-bottom)); background: linear-gradient(transparent, #0f1115 18%); } main:has(.film) { padding-bottom: 0; } .film .btn { background-color: #2a2f3a; padding: 11px 6px; font-size: 14px; line-height: 1.25; } .film .btn.main { background-color: var(--star); } #toast { bottom: auto; top: calc(66px + env(safe-area-inset-top)); transform: translate(-50%, -90px); }
   .filters { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; } .filters label:has(select) { flex-direction: column; align-items: stretch; gap: 2px; font-size: 13px; } .filters select { font-size: 16px; min-width: 0; } .filters label:has(input) { align-self: end; min-height: 42px; font-size: 14px; }
   .rate .tags { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 10px 0 14px; } .rate .tags span { white-space: nowrap; } .sides .verdict { order: -1; margin-bottom: 20px; gap: 12px; text-align: center; } .verdict .actions { margin-top: 10px; gap: 2px; } .verdict .quiet { grid-column: 1/-1; }
   .shots { grid-template-columns: repeat(2, 1fr); } .sides { grid-template-columns: 1fr; gap: 0; } .verdict { margin-top: 0; } .shot:nth-child(n+7) { display: none; } .grid { grid-template-columns: repeat(2, 1fr); }
 }
-@media (prefers-reduced-motion: reduce) { *, *::before { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
+@media (prefers-reduced-motion: reduce) { .filters ::picker(select) { animation: none; } *, *::before { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
 </style>
 </head>
 <body>
@@ -115,6 +164,9 @@ dialog video, dialog img { display: block; max-width: 100%; max-height: 86dvh; }
     <button data-view="recommended">Dla Ciebie</button>
     <button data-view="rated">Ocenione<span></span></button>
     <button data-view="dem">Dem<span></span></button>
+    <button data-view="awards">Nagrody</button>
+    <button data-view="mood">Nastrój</button>
+    <button data-view="directors">Reżyserzy</button>
     <button data-view="no">Odrzucone<span></span></button>
   </nav>
   <div id="sync" role="status"></div>
@@ -149,25 +201,38 @@ function once(map, id, path) {
 const film = id => once(films, id, 'film/'), scenes = id => once(shots, id, 'scenes/');
 
 let view = 'queue', queue = [], done = new Set(), current = null, rating = 0, keys = {}, busy = false, ticket = 0;
+let seq = [];                                        // kolejność filmów na liście, z której otwarto kartę
 
 async function refill() {
   queue = (await api('queue')).filter(id => !done.has(id));
   queue.slice(0, 4).forEach(id => film(id).then(f => { if (f.poster) new Image().src = f.poster; }).catch(() => {}));
 }
+const SAVED = 'Zapisane w Plexie';
+let said, sayTimer;
+function say(text) {                                 // bez zmiany tekstu nic nie rób, inaczej co 20 s wracałoby „Zapisane”
+  if (text === said) return;
+  $('#sync').textContent = said = text;
+  clearTimeout(sayTimer);
+  if (text === SAVED) sayTimer = setTimeout(() => $('#sync').textContent = '', 4000);
+}
 async function status() {
   try {
     const s = await api('status');
     for (const v of ['watchlist', 'rated', 'no']) $(`[data-view=${v}] span`).textContent = s.counts[v] || '';
-    $('#sync').textContent = s.plex_error ? s.plex_error + (s.waiting ? `. Czeka na wysłanie: ${s.waiting}` : '') : s.waiting ? 'Zapisuję w Plexie…' : 'Zapisane w Plexie';
+    say(s.plex_error ? s.plex_error + (s.waiting ? `. Czeka na wysłanie: ${s.waiting}` : '') : s.waiting ? 'Zapisuję w Plexie…' : SAVED);
     $('#sync').classList.toggle('bad', !!s.plex_error);
-  } catch { $('#sync').textContent = 'Aplikacja nie odpowiada. Uruchom ponownie app.py.'; $('#sync').classList.add('bad'); }
+  } catch { say('Aplikacja nie odpowiada. Uruchom ponownie app.py.'); $('#sync').classList.add('bad'); }
 }
 
-function show(...nodes) { keys = {}; main.replaceChildren(...nodes); scrollTo(0, 0); }
+function show(...nodes) { keys = {}; stop = null; main.replaceChildren(...nodes); scrollTo(0, 0); }
 const empty = (text, label, action) => h('div.empty', {}, h('p', {}, text), label && h('button.btn', { onclick: action }, label));
 const posterOf = f => f.poster ? h('img.poster', { src: f.poster, alt: `Plakat: ${f.title}`, onerror() { this.replaceWith(h('div.poster', {}, f.title)); } }) : h('div.poster', {}, f.title);
 const facts = f => [f.year, f.director && 'reż. ' + f.director, f.runtime && f.runtime + ' min', f.genres.map(g => GENRES[g] || g).join(', ')].filter(Boolean).join(' · ');
-const tagList = tags => tags?.length ? h('span.tags', { title: 'Tagi (podświetlone: częste w filmach, które wysoko oceniasz)' }, tags.map(t => h(t.mine ? 'span.mine' : 'span', {}, t.name))) : null;
+// tagi nastroju z MovieLens: angielska nazwa tagu -> podpis
+const MOODS = { 'feel-good': 'pokrzepiający', heartwarming: 'ciepły', funny: 'zabawny', hilarious: 'do łez ze śmiechu', light: 'lekki', whimsical: 'baśniowy', romantic: 'romantyczny', nostalgic: 'nostalgiczny', bittersweet: 'słodko-gorzki', touching: 'wzruszający', sad: 'smutny', melancholy: 'melancholijny', bleak: 'przygnębiający', dark: 'mroczny', disturbing: 'niepokojący', creepy: 'upiorny', scary: 'straszny', tense: 'trzymający w napięciu', intense: 'intensywny', 'thought-provoking': 'dający do myślenia', mindfuck: 'ryje beret', surreal: 'surrealistyczny', dreamlike: 'oniryczny', atmospheric: 'klimatyczny', quirky: 'dziwaczny', 'black comedy': 'czarna komedia', satirical: 'satyryczny', inspirational: 'inspirujący', epic: 'epicki', 'twist ending': 'zaskakujące zakończenie' };
+const tagName = t => MOODS[t] || t;
+// open = klikalne tagi (karta filmu); na kafelkach zostają napisami, bo cały kafelek jest przyciskiem
+const tagList = (tags, open) => tags?.length ? h('span.tags', { title: 'Tagi (podświetlone: częste w filmach, które wysoko oceniasz)' }, tags.map(t => h((open ? 'button' : 'span') + (t.mine ? '.mine' : ''), open ? { onclick: () => open(t.name) } : {}, tagName(t.name)))) : null;
 const glow = f => $('#glow').style.backgroundImage = f.backdrop ? `url("${encodeURI(f.backdrop)}")` : '';
 
 async function next() {
@@ -180,41 +245,79 @@ async function next() {
 }
 
 async function card(id, back) {
-  const mine = ++ticket;
-  const timer = setTimeout(() => mine === ticket && show(empty('Wczytuję…')), 250);
+  const mine = ++ticket, at = back ? seq.indexOf(id) : -1;
+  const step = d => at >= 0 && seq[at + d] ? () => card(seq[at + d], back) : null;
+  const arrows = () => { for (const [key, d] of [['ArrowLeft', -1], ['ArrowRight', 1]]) if (step(d)) keys[key] = step(d); };
+  const timer = setTimeout(() => { if (mine === ticket) { show(empty('Wczytuję…')); arrows(); } }, 250);
   let f;
   try { f = await film(id); } catch (e) { if (mine === ticket) show(empty(e.message, 'Spróbuj ponownie', () => card(id, back))); return; } finally { clearTimeout(timer); }
   if (mine !== ticket) return;
-  current = f; glow(f); scenes(id).catch(() => {});
+  current = f; glow(f);
+  const cover = h('div.cover', {}, posterOf(f));
   const score = (v, label) => v != null && h('div', {}, h('b', {}, v), h('span', {}, label));
   const pct = v => v == null ? null : Math.round(v * 10) + '%';
   const act = (label, key, cls, fn) => { keys[key] = fn; return h('button.btn' + cls, { onclick: fn }, label, h('kbd', { ariaHidden: 'true' }, { ' ': 'spacja', Escape: 'Esc' }[key] || key.toUpperCase())); };
-  show();
-  main.append(h('article.film', {}, posterOf(f), h('div', {},
+  show(); arrows();
+  if (step(1)) film(seq[at + 1]).catch(() => {});    // następna karta gotowa od razu
+  const pager = at >= 0 && h('div.pager', {},
+    h('button.btn', { onclick: step(-1), disabled: !step(-1) }, '← Poprzedni'),
+    h('span', {}, `${at + 1} z ${seq.length}`),
+    h('button.btn', { onclick: step(1), disabled: !step(1) }, 'Następny →'));
+  main.append(...[pager, h('article.film', {}, cover, h('div', {},
     h('h1', {}, f.title),
     h('p.meta', {}, f.original && f.original !== f.title ? f.original + ' · ' : '', facts(f)),
     h('div.scores', {}, score(num(f.filmweb), 'Filmweb'), score(num(f.dem), 'Dem'), score(num(f.imdb), 'IMDb'), score(pct(f.critics), 'RT krytycy'), score(pct(f.audience), 'RT widzowie')),
     back === 'recommended' && why.has(id) && h('p.why', {}, why.get(id)),
     h('p.summary', {}, f.summary || 'Brak opisu.'),
-    tagList(f.tags),
+    tagList(f.tags, tag => { mood.tag = tag; go('mood'); }),
     h('div.actions', {},
       act('Oglądałem, oceń', 'o', '.main', () => rate(f, back)),
       f.status !== 'watchlist' && act('Chcę obejrzeć', 'w', '.yes', () => decide(f, { status: 'watchlist' }, 'out-right', back)),
       f.status !== 'no' && act('Nie chcę oglądać', 'n', '.no', () => decide(f, { status: 'no' }, 'out-left', back)),
-      back ? act('Wróć', 'Escape', '.quiet', () => go(back)) : act('Pomiń', ' ', '.quiet', () => decide(f, { status: 'skip' }, 'out-up'))))));
+      back ? act('Wróć', 'Escape', '.quiet', () => go(back)) : act('Pomiń', ' ', '.quiet', () => decide(f, { status: 'skip' }, 'out-up')))))].filter(Boolean));
+  scenes(id).then(s => {
+    if (mine !== ticket || !s.trailer) return;
+    const play = () => watch(cover, s.trailer.video);
+    keys.t = () => stop ? stop() : play();
+    cover.append(h('button.play', { onclick: play }, '▶ Zwiastun', h('kbd', { ariaHidden: 'true' }, 'T')));
+  }).catch(() => {});
 }
 
 function open(node) { player.replaceChildren(node); player.showModal(); }
 player.onclick = e => { if (e.target === player) player.close(); };
 player.onclose = () => player.replaceChildren();
-const play = (src, at = 0) => open(h('video', { src, controls: true, autoplay: true, onloadedmetadata() { this.currentTime = at; } }));
 
-function gallery(s) {
-  const tiles = s.scenes.map(c => h('button.shot', { ariaLabel: 'Odtwórz scenę: ' + c.title, onclick: () => play(c.video) }, h('img', { src: c.thumb, alt: '' }), h('span', {}, '▶ ' + c.title)));
+let stop = null;                                     // zamyka otwarty odtwarzacz; naraz jest tylko jeden
+// przejście z elementu `from` w element `to`; bez View Transitions (albo przy ograniczonym ruchu) od razu
+function morph(from, to, change) {
+  if (!document.startViewTransition || matchMedia('(prefers-reduced-motion: reduce)').matches) return change();
+  from.style.viewTransitionName = 'trailer';
+  document.startViewTransition(() => { from.style.viewTransitionName = ''; change(); to.style.viewTransitionName = 'trailer'; })
+    .finished.finally(() => to.style.viewTransitionName = '');
+}
+// odtwarzacz w `host`, wyrastający z `from`
+function watch(host, src, at = 0, from = host) {
+  stop?.();
+  const video = h('video.inline', { src, controls: true, playsInline: true, onloadedmetadata() { this.currentTime = at; } });
+  video.play().catch(() => {});                      // od razu: Safari wymaga gestu
+  const escape = keys.Escape;
+  const shut = () => { video.remove(); close.remove(); host.classList.remove('playing'); };
+  const close = h('button.close', { onclick: () => stop() }, '✕ Zamknij zwiastun');
+  stop = () => { stop = null; keys.Escape = escape; morph(host, from, shut); };
+  keys.Escape = stop;
+  morph(from, host, () => {
+    host.prepend(video, close); host.classList.add('playing');
+    video.focus({ preventScroll: true });            // spacja ma pauzować, a nie pomijać film
+    video.scrollIntoView({ block: 'nearest' });
+  });
+}
+
+function gallery(s, play) {
+  const tiles = s.scenes.map(c => h('button.shot', { ariaLabel: 'Odtwórz scenę: ' + c.title, onclick: e => play(c.video, 0, e.currentTarget) }, h('img', { src: c.thumb, alt: '' }), h('span', {}, '▶ ' + c.title)));
   s.images.slice(0, Math.max(3, 6 - tiles.length)).forEach((src, i) => tiles.push(h('button.shot', { ariaLabel: `Powiększ kadr ${i + 1}`, onclick: () => open(h('img', { src, alt: 'Kadr z filmu' })) }, h('img', { src, alt: '' }))));
   if (s.trailer) (s.scenes.length > 2 ? [.4] : [.25, .4, .55, .7]).forEach((p, i) => {   // klatki prosto ze zwiastuna
     const at = Math.round(s.trailer.seconds * p);
-    tiles.push(h('button.shot', { ariaLabel: `Zwiastun od ${at}. sekundy`, onclick: () => play(s.trailer.video, at) }, h('video', { src: `${s.trailer.small}#t=${at}`, muted: true, preload: 'metadata', playsInline: true, tabIndex: -1 }), h('span', {}, i ? '▶' : '▶ Zwiastun')));
+    tiles.push(h('button.shot', { ariaLabel: `Zwiastun od ${at}. sekundy`, onclick: e => play(s.trailer.video, at, e.currentTarget) }, h('video', { src: `${s.trailer.small}#t=${at}`, muted: true, preload: 'metadata', playsInline: true, tabIndex: -1 }), h('span', {}, i ? '▶' : '▶ Zwiastun')));
   });
   return tiles.slice(0, 9);
 }
@@ -222,7 +325,11 @@ function gallery(s) {
 function rate(f, back) {
   ticket++; rating = f.rating || 0;
   const grid = h('div.shots', {}, ...Array.from({ length: 6 }, () => h('div.shot.loading')));
-  scenes(f.imdb_id).then(s => { const t = gallery(s); t.length ? grid.replaceChildren(...t) : grid.replaceChildren(); })
+  const screen = h('div.screen'), play = (src, at, from) => watch(screen, src, at, from), mine = ticket;
+  scenes(f.imdb_id).then(s => {
+    grid.replaceChildren(...gallery(s, play));
+    if (mine === ticket && s.trailer) keys.t = () => stop ? stop() : play(s.trailer.video, 0, grid);
+  })
     .catch(e => grid.replaceWith(h('p.meta', {}, 'Nie udało się pobrać kadrów: ' + e.message)));
   const fill = h('i', { ariaHidden: 'true' }, '★★★★★'), note = h('p', { id: 'note' });
   const paint = v => fill.style.width = v * 10 + '%';
@@ -247,7 +354,7 @@ function rate(f, back) {
   const save = h('button.btn.main', { onclick: submit, disabled: !rating }, 'Zapisz ocenę', h('kbd', { ariaHidden: 'true' }, '⌘ Enter'));
   const cast = f.cast.filter(c => c.photo);
   show(h('section.rate', {}, h('h1', {}, f.title), h('p.meta', {}, facts(f)), tagList(f.tags), h('div.sides', {},
-    h('div', {}, grid, cast.length > 0 && h('div.cast', {}, cast.map(c => h('div', {}, h('img', { src: c.photo, alt: '', loading: 'lazy' }), c.role || c.name, c.role && h('span', {}, c.name))))),
+    h('div', {}, screen, grid, cast.length > 0 && h('div.cast', {}, cast.map(c => h('div', {}, h('img', { src: c.photo, alt: '', loading: 'lazy' }), c.role || c.name, c.role && h('span', {}, c.name))))),
     h('div.verdict', {}, h('div', {}, stars, note), h('div', {}, review, h('div.actions', {}, save, h('button.btn.quiet', { onclick: leave }, 'Wróć', h('kbd', { ariaHidden: 'true' }, 'Esc'))))))));
   note.textContent = matchMedia('(hover: none)').matches ? 'Dotknij gwiazdek, żeby ocenić' : 'Kliknij gwiazdki albo wciśnij 1-9, 0 to dziesiątka';
   if (rating) { paint(rating); note.textContent = `Twoja ocena: ${rating}/10`; }
@@ -264,14 +371,14 @@ async function decide(f, body, motion, back) {
     toast(`${f.title}. ${text}` + (body.status === 'rated' && r.guess != null ? `, model zgadywał ${num(r.guess)}` : ''), async () => {
       const u = await api('undo', { event: r.event });
       if (!u.ok) return toast('Tej decyzji nie da się już cofnąć');
-      done.delete(f.imdb_id); films.delete(f.imdb_id); status();
+      done.delete(f.imdb_id); films.delete(f.imdb_id); said = null; status();
       if (!back) { view = 'queue'; mark(); queue.unshift(f.imdb_id); }
       card(f.imdb_id, back);
     });
     main.firstElementChild?.classList.add(motion);
     await new Promise(r => setTimeout(r, matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 240));
     if (back) go(back); else { next(); refill().catch(() => {}); }
-    status(); setTimeout(status, 4000);
+    said = null; status(); setTimeout(status, 4000);
   } catch (e) { toast('Nie zapisano: ' + e.message); } finally { busy = false; }
 }
 
@@ -288,15 +395,28 @@ const lazy = new IntersectionObserver(seen => seen.filter(e => e.isIntersecting)
   film(target.dataset.id).then(f => { target.querySelector('.poster').replaceWith(posterOf(f)); target.querySelector('b').textContent = f.title; }).catch(() => {});
 }), { rootMargin: '300px' });
 
-const tiles = (items, name) => items.map(f => {
-  const tile = h('button.tile', { onclick: () => card(f.imdb_id, name) }, h('div.poster', {}, ''), h('b', {}, f.title || f.imdb_id),
+// all = cała lista do strzałek na karcie, także pozycje jeszcze niepokazane („Pokaż więcej”)
+const tiles = (items, name, all = items) => items.map(f => {
+  const tile = h('button.tile', { onclick: () => { seq = all.map(x => x.imdb_id); card(f.imdb_id, name); } }, h('div.poster', {}, ''), h('b', {}, f.title || f.imdb_id),
     h('span', {}, [f.year, f.runtime && f.runtime + ' min'].filter(Boolean).join(' · ')),
+    f.award && h('span', {}, f.award),
+    f.status === 'watchlist' && h('span.mine', {}, 'Do obejrzenia'),
     f.rating ? h('span.mine', {}, name === 'dem' ? `Dem: ${num(f.rating)}/10` : `★ ${f.rating}/10`) : f.predicted && name !== 'no' && h('span', {}, `dla Ciebie ok. ${num(f.predicted)}`),
+    f.rated_at && h('span', {}, new Date(f.rated_at * 1000).toLocaleDateString('pl')),
     f.review && h('span', {}, f.review.length > 90 ? f.review.slice(0, 90) + '…' : f.review),
     f.experiment && h('span', {}, 'Nowość, eksperyment'),
     f.because?.length ? h('span', {}, 'Bo lubisz: ' + f.because.join(', ')) : null,
       tagList(f.tags));
-  tile.dataset.id = f.imdb_id; lazy.observe(tile); return tile;
+  tile.dataset.id = f.imdb_id; lazy.observe(tile);
+  const button = h('button.play', { async onclick() {
+    let s;
+    try { s = await scenes(f.imdb_id); } catch (e) { return toast(e.message); }
+    if (!item.isConnected) return;                   // w międzyczasie zmieniono widok
+    s.trailer ? watch(item, s.trailer.video, 0, tile.querySelector('.poster')) : toast('Plex nie ma zwiastuna tego filmu');
+  } }, '▶');
+  button.setAttribute('aria-label', `Zwiastun: ${f.title || f.imdb_id}`);
+  const item = h('div.item', {}, tile, h('div.frame', {}, button));
+  return item;
 });
 
 // Polecenia z lokalnego modelu, niezależne od Plexa
@@ -330,6 +450,128 @@ async function recommended() {
   await load();
 }
 
+// sortowanie zakładki „Dem”; przy tej samej ocenie nowsze wyżej
+const DEM_SORTS = {
+  best: ['ocena: od najwyższej', (a, b) => b.rating - a.rating || b.rated_at - a.rated_at],
+  worst: ['ocena: od najniższej', (a, b) => a.rating - b.rating || b.rated_at - a.rated_at],
+  newest: ['data dodania: od najnowszych', (a, b) => b.rated_at - a.rated_at],
+  oldest: ['data dodania: od najstarszych', (a, b) => a.rated_at - b.rated_at],
+};
+let demSort = 'best';
+function demView(items) {
+  const grid = h('div.grid');
+  const fill = () => grid.replaceChildren(...tiles([...items].sort(DEM_SORTS[demSort][1]), 'dem'));
+  fill();
+  return [h('div.lead', {}, h('div.filters', {}, h('label', {}, 'Sortuj', h('select', { onchange() { demSort = this.value; fill(); } },
+    Object.entries(DEM_SORTS).map(([v, [t]]) => h('option', { value: v, selected: demSort === v }, t)))))), grid];
+}
+
+// listy nagród (data/awards.csv z awards.py)
+const AWARDS = { oscar: ['Oscary', 'Oscar'], cannes: ['Cannes (konkurs główny)', 'Złota Palma'], annie: ['Annie: film animowany', 'Annie'] };
+const AWARD_SORTS = {
+  newest: ['od najnowszych', (a, b) => b.award_year - a.award_year || b.wins - a.wins || b.nominations - a.nominations],
+  oldest: ['od najstarszych', (a, b) => a.award_year - b.award_year || b.wins - a.wins || b.nominations - a.nominations],
+  most: ['najwięcej nagród', (a, b) => b.wins - a.wins || b.nominations - a.nominations || b.award_year - a.award_year],
+};
+const award = { list: 'oscar', only: '', sort: 'newest', n: 120 };
+const awardText = f => award.list === 'oscar' ? `${f.award_year} · Oscary: ${f.wins}, nominacje: ${f.nominations}`
+  : `${AWARDS[award.list][1]} ${f.award_year}: ${f.wins ? 'nagroda' : 'nominacja'}`;
+async function awards() {
+  const mine = ++ticket, results = h('div', { ariaLive: 'polite' }), lead = h('p', {}, '');
+  const pick = (label, key, options, change) => h('label', {}, label, h('select', { onchange() { award[key] = this.value; award.n = 120; change(); } }, options.map(([v, t]) => h('option', { value: v, selected: award[key] === v }, t))));
+  let items = [], run = 0;
+  function fill() {
+    const found = items.filter(f => award.only === 'won' ? f.wins : award.only === 'new' ? f.rating == null : true).sort(AWARD_SORTS[award.sort][1]);
+    lead.textContent = `Filmów: ${found.length}.`;
+    results.replaceChildren(h('div.grid', {}, tiles(found.slice(0, award.n).map(f => ({ ...f, award: awardText(f) })), 'awards', found)),
+      ...(found.length > award.n ? [h('p.empty', {}, h('button.btn', { onclick() { award.n += 120; fill(); } }, 'Pokaż więcej'))] : []));
+  }
+  async function load() {
+    const me = ++run;
+    items = [];
+    results.replaceChildren(empty('Wczytuję…'));
+    let got;
+    try { got = await api('awards/' + award.list); } catch (e) { if (mine === ticket && me === run) results.replaceChildren(empty(e.message, 'Spróbuj ponownie', load)); return; }
+    if (mine !== ticket || me !== run) return;
+    items = got;
+    if (!items.length) return results.replaceChildren(empty('Brak listy. Uruchom .venv/bin/python awards.py i potem ponownie app.py.'));
+    fill();
+  }
+  $('#glow').style.backgroundImage = '';
+  show(h('div.lead', {}, h('h1', {}, 'Nagrody'), lead, h('div.filters', {},
+    pick('Lista', 'list', Object.entries(AWARDS).map(([v, [t]]) => [v, t]), load),
+    pick('Pokaż', 'only', [['', 'nagrody i nominacje'], ['won', 'tylko nagrodzone'], ['new', 'tylko nieocenione']], fill),
+    pick('Sortuj', 'sort', Object.entries(AWARD_SORTS).map(([v, [t]]) => [v, t]), fill))), results);
+  await load();
+}
+
+// filmy wybranego reżysera; przypięci są na górze
+const FILM_SORTS = {
+  newest: ['premiera: od najnowszych', (a, b) => b.year - a.year || b.imdb - a.imdb],
+  oldest: ['premiera: od najstarszych', (a, b) => a.year - b.year || b.imdb - a.imdb],
+  best: ['ocena IMDb: od najwyższej', (a, b) => b.imdb - a.imdb || b.year - a.year],
+  worst: ['ocena IMDb: od najniższej', (a, b) => a.imdb - b.imdb || b.year - a.year],
+};
+const director = { name: '', sort: 'newest' };
+const sortPick = (state, sorts, change) => h('label', {}, 'Sortuj', h('select', { onchange() { state.sort = this.value; change(); } }, Object.entries(sorts).map(([v, [t]]) => h('option', { value: v, selected: state.sort === v }, t))));
+const imdbTiles = (items, sort, name) => h('div.grid', {}, tiles((sort ? [...items].sort(sort) : items).map(f => ({ ...f, award: `IMDb ${num(f.imdb)}` })), name));
+
+// filmy z wybranym tagiem; serwer zwraca je od najpopularniejszych
+const MOOD_SORTS = { popular: ['popularność'], ...FILM_SORTS };
+const mood = { tag: 'feel-good', sort: 'popular' };
+async function moods() {
+  const mine = ++ticket, results = h('div', { ariaLive: 'polite' }), chips = h('div.pins'), title = h('p'), all = h('datalist', { id: 'all-tags' });
+  let items = [], run = 0;
+  const fill = () => results.replaceChildren(items.length ? imdbTiles(items, MOOD_SORTS[mood.sort][1], 'mood') : empty('Brak filmów z tym tagiem.'));
+  async function load() {
+    const me = ++run;
+    title.textContent = `Tag: ${tagName(mood.tag)}`;
+    chips.replaceChildren(...Object.entries(MOODS).map(([tag, label]) => h('button.btn', { ariaPressed: String(tag === mood.tag), onclick: () => { mood.tag = tag; load(); } }, label)));
+    results.replaceChildren(empty('Wczytuję…'));
+    let got;
+    try { got = await api('mood?' + new URLSearchParams({ tag: mood.tag })); } catch (e) { if (mine === ticket && me === run) results.replaceChildren(empty(e.message, 'Spróbuj ponownie', load)); return; }
+    if (mine !== ticket || me !== run) return;
+    items = got; fill();
+  }
+  const other = h('input', { type: 'search', placeholder: 'np. time travel', onchange() { const v = this.value.trim().toLowerCase(); if (v) { mood.tag = v; this.value = ''; load(); } } });
+  other.setAttribute('list', 'all-tags');
+  $('#glow').style.backgroundImage = '';
+  show(h('div.lead', {}, h('h1', {}, 'Nastrój'), title, chips, h('div.filters', {}, h('label', {}, 'Inny tag', other), all, sortPick(mood, MOOD_SORTS, fill))), results);
+  api('tags').then(tags => all.replaceChildren(...tags.map(t => h('option', { value: t })))).catch(() => {});
+  await load();
+}
+async function directors() {
+  const mine = ++ticket, results = h('div', { ariaLive: 'polite' }), chips = h('div.pins'), filters = h('div.filters');
+  let names, items = [], run = 0;
+  const fill = () => results.replaceChildren(imdbTiles(items, FILM_SORTS[director.sort][1], 'directors'));
+  async function load() {
+    const me = ++run;
+    results.replaceChildren(empty('Wczytuję…'));
+    let got;
+    try { got = await api('director?' + new URLSearchParams({ name: director.name })); } catch (e) { if (mine === ticket && me === run) results.replaceChildren(empty(e.message, 'Spróbuj ponownie', load)); return; }
+    if (mine !== ticket || me !== run) return;
+    items = got; fill();
+  }
+  const choose = name => { director.name = name; controls(); load(); };
+  function controls() {
+    const pinned = names.pinned.includes(director.name);
+    const group = (label, list) => list.length > 0 && h('optgroup', { label }, list.map(n => h('option', { value: n, selected: n === director.name }, n)));
+    chips.replaceChildren(...names.pinned.map(n => h('button.btn', { onclick: () => choose(n), ariaPressed: String(n === director.name) }, '★ ' + n)));
+    filters.replaceChildren(
+      h('label', {}, 'Reżyser', h('select', { onchange() { choose(this.value); } }, group('Przypięci', names.pinned), group('Popularni', names.popular))),
+      h('button.btn', { async onclick() {
+        try { names = await api('pin', { director: director.name, pinned: !pinned }); } catch (e) { return toast('Nie zapisano: ' + e.message); }
+        if (mine === ticket) controls();
+      } }, pinned ? 'Odepnij' : '☆ Przypnij'),
+      sortPick(director, FILM_SORTS, fill));
+  }
+  $('#glow').style.backgroundImage = '';
+  show(h('div.lead', {}, h('h1', {}, 'Reżyserzy'), chips, filters), results);
+  try { names = await api('directors'); } catch (e) { if (mine === ticket) show(empty(e.message, 'Spróbuj ponownie', directors)); return; }
+  if (mine !== ticket) return;
+  choose(director.name || names.pinned[0] || names.popular[0]);
+}
+
 async function list(name) {
   const mine = ++ticket;
   show(empty('Wczytuję…')); $('#glow').style.backgroundImage = '';
@@ -337,10 +579,10 @@ async function list(name) {
   try { items = await api('list/' + name); } catch (e) { if (mine === ticket) show(empty(e.message, 'Spróbuj ponownie', () => list(name))); return; }
   if (mine !== ticket) return;
   if (!items.length) return show(empty({ watchlist: 'Nic tu jeszcze nie ma. Filmy trafią tu po kliknięciu „Chcę obejrzeć”.', rated: 'Nie masz jeszcze ocen.', no: 'Niczego nie odrzucono.', dem: 'Brak ocen Dema. Zapisz je w data/dem.csv (kolumny imdb_id, rating) i uruchom aplikację ponownie.' }[name], 'Oceniaj filmy', () => go('queue')));
-  show(h('div.grid', {}, tiles(items, name)));
+  show(...(name === 'dem' ? demView(items) : [h('div.grid', {}, tiles(items, name))]));
 }
 function mark() { document.querySelectorAll('nav button').forEach(b => b.dataset.view === view ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')); }
-function go(name) { view = name; mark(); name === 'queue' ? next().catch(e => show(empty(e.message, 'Spróbuj ponownie', () => go('queue')))) : name === 'recommended' ? recommended() : list(name); }
+function go(name) { view = name; mark(); name === 'queue' ? next().catch(e => show(empty(e.message, 'Spróbuj ponownie', () => go('queue')))) : name === 'recommended' ? recommended() : name === 'awards' ? awards() : name === 'directors' ? directors() : name === 'mood' ? moods() : list(name); }
 document.querySelectorAll('nav button').forEach(b => b.onclick = () => go(b.dataset.view));
 
 addEventListener('keydown', e => {
@@ -349,6 +591,7 @@ addEventListener('keydown', e => {
   if (mod && e.key !== 'Enter' || typing && !mod && e.key !== 'Escape') return;
   if (typing && e.key === 'Escape') return e.target.blur();
   if (e.key === ' ' && e.target.matches('button')) return;       // spacja na przycisku ma go kliknąć
+  if (e.target.matches('video') && [' ', 'ArrowLeft', 'ArrowRight'].includes(e.key)) return;  // pauza i przewijanie
   if (!mod && e.key.toLowerCase() === 'z' && undo) return undo();
   const fn = keys[mod ? 'mod+' + e.key : e.key.length === 1 ? e.key.toLowerCase() : e.key];
   if (fn) { e.preventDefault(); fn(); }

@@ -14,6 +14,7 @@ import traceback
 import urllib.error
 import webbrowser
 from concurrent.futures import ThreadPoolExecutor
+from functools import cached_property
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs
@@ -32,6 +33,8 @@ STATUSES = {"rated", "watchlist", "no", "skip"}
 SKIP_DAYS = 30           # po tylu dniach pominięty film wraca do kolejki
 QUEUE_MIN_VOTES = 20_000
 CACHE_DAYS = 30
+DIRECTORS = 200          # tylu najpopularniejszych reżyserów (suma głosów IMDb) na liście
+MOOD_FILMS = 200
 POLISH = re.compile("[ąćęłńóśźż]", re.I)
 
 
@@ -49,6 +52,7 @@ class Store:
             CREATE INDEX IF NOT EXISTS by_film ON events(imdb_id, id);
             CREATE TABLE IF NOT EXISTS outbox(n INTEGER PRIMARY KEY AUTOINCREMENT, imdb_id TEXT NOT NULL UNIQUE,
                 clear_rating INTEGER NOT NULL, error TEXT);
+            CREATE TABLE IF NOT EXISTS pins(director TEXT PRIMARY KEY);
             CREATE TABLE IF NOT EXISTS cache(key TEXT PRIMARY KEY, json TEXT NOT NULL, at INTEGER NOT NULL);
         """)
 
@@ -126,6 +130,12 @@ class App:
         fw = pl.read_parquet(DATA / "filmweb.parquet")
         self.filmweb = {r["imdb_id"]: r for r in fw.iter_rows(named=True)}
         self.dem = model.dem_ratings
+        path = DATA / "dem.csv"  # rated_at jest tylko w plikach z refresh_dem.py
+        with open(path if path.exists() else os.devnull, encoding="utf-8") as f:
+            self.dem_dates = {r["imdb_id"]: int(r["rated_at"]) for r in csv.DictReader(f) if r.get("rated_at")}
+        path = DATA / "awards.csv"  # listy z awards.py
+        with open(path if path.exists() else os.devnull, encoding="utf-8") as f:
+            self.awards = list(csv.DictReader(f))
         self.lock = threading.Lock()
         self.seen_version, self.ease, self.predicted = None, None, None
         self.tag_weights, self.tag_boost = None, None
@@ -364,11 +374,79 @@ class App:
         for i, rating in self.dem.items():
             row = self.model.index.get(i)
             films = self.model.films
-            out.append({"imdb_id": i, "rating": rating, "predicted": None,
+            out.append({"imdb_id": i, "rating": rating, "predicted": None, "rated_at": self.dem_dates.get(i),
                         "title": self.polish(row) if row is not None else i,
                         "year": films["year"][row] if row is not None else None,
                         "runtime": films["runtime"][row] if row is not None else None})
         return sorted(out, key=lambda f: -f["rating"])
+
+    def award_list(self, name):
+        """Filmy z jednej listy nagród, z Twoją oceną, jeśli ją masz."""
+        states, films, out = self.store.states(), self.model.films, []
+        for a in self.awards:
+            if a["list"] != name:
+                continue
+            i = a["imdb_id"]
+            row, state = self.model.index.get(i), states.get(i, {})
+            out.append({"imdb_id": i, "award_year": int(a["year"]), "wins": int(a["wins"]),
+                        "nominations": int(a["nominations"]), "status": state.get("status"),
+                        "rating": state.get("rating"),
+                        "title": self.polish(row) if row is not None else a["title"],
+                        "year": films["year"][row] if row is not None else None,
+                        "runtime": films["runtime"][row] if row is not None else None})
+        return out
+
+    @cached_property
+    def filmography(self):
+        """Reżyser -> wiersze jego filmów, od najpopularniejszych reżyserów."""
+        films = self.model.films.with_row_index("row").drop_nulls("director")
+        top = (films.with_columns(pl.col("director").str.split(", ")).explode("director")
+               .group_by("director").agg("row", pl.col("votes").sum()).sort("votes", "director", descending=[True, False]))
+        return dict(zip(top["director"], top["row"].to_list()))
+
+    def directors(self):
+        """Przypięci (alfabetycznie) i popularni."""
+        pinned = [r["director"] for r in self.store.query("SELECT director FROM pins ORDER BY director")]
+        popular = [n for n, rows in self.filmography.items() if len(rows) >= 4][:DIRECTORS]
+        return {"pinned": pinned, "popular": [n for n in popular if n not in pinned]}
+
+    def pin(self, body):
+        name = body.get("director")
+        if name not in self.filmography:
+            raise ValueError("nie ma takiego reżysera")
+        sql = "INSERT OR IGNORE INTO pins VALUES(?)" if body.get("pinned") else "DELETE FROM pins WHERE director = ?"
+        self.store.query(sql, name)
+        return self.directors()
+
+    def director_list(self, query):
+        return self.entries(self.filmography.get(parse_qs(query).get("name", [""])[0], []))
+
+    def entries(self, rows):
+        states, films, out = self.store.states(), self.model.films, []
+        for row in rows:
+            i = films["imdb_id"][row]
+            state = states.get(i, {})
+            out.append({"imdb_id": i, "title": self.polish(row), "year": films["year"][row],
+                        "runtime": films["runtime"][row], "imdb": round(films["avg"][row], 1),
+                        "status": state.get("status"), "rating": state.get("rating")})
+        return out
+
+    def tag_list(self):
+        return sorted(str(t) for t in self.model.tag_names)
+
+    def mood_list(self, query):
+        """Najpopularniejsze filmy z tagiem. Próg 0,7, a dla rzadkich tagów 0,5 (tak jak na karcie)."""
+        tag = parse_qs(query).get("tag", [""])[0]
+        column = np.flatnonzero(self.model.tag_names == tag)
+        if not column.size:
+            return []
+        rows = np.flatnonzero(self.model.tag_row >= 0)
+        relevance = self.model.tag_matrix[self.model.tag_row[rows], column[0]]
+        found = rows[relevance >= 0.7]
+        if len(found) < 20:
+            found = rows[relevance >= 0.5]
+        votes = self.model.films["votes"].to_numpy()[found]
+        return self.entries(int(r) for r in found[np.argsort(-votes, kind="stable")][:MOOD_FILMS])
 
     def polish(self, row):
         imdb_id = self.model.films["imdb_id"][row]
@@ -397,9 +475,12 @@ def make_handler(app):
     film_id = r"(tt\d{5,12})"
     gets = [(r"/api/queue", lambda: app.queue()), (r"/api/status", lambda: app.status()),
             (r"/api/recommended(?:\?(.*))?", lambda q: app.recommended(q)),
-            (r"/api/list/dem", lambda: app.dem_list()), (r"/api/list/(rated|watchlist|no)", lambda s: app.listing(s)),
+            (r"/api/list/dem", lambda: app.dem_list()),
+            (r"/api/tags", lambda: app.tag_list()), (r"/api/mood\?(.*)", lambda q: app.mood_list(q)),
+            (r"/api/directors", lambda: app.directors()), (r"/api/director\?(.*)", lambda q: app.director_list(q)),
+            (r"/api/awards/(oscar|cannes|annie)", lambda n: app.award_list(n)), (r"/api/list/(rated|watchlist|no)", lambda s: app.listing(s)),
             (rf"/api/film/{film_id}", lambda i: app.film(i)), (rf"/api/scenes/{film_id}", lambda i: app.scenes(i))]
-    posts = {"/api/decide": app.decide, "/api/undo": app.undo}
+    posts = {"/api/decide": app.decide, "/api/undo": app.undo, "/api/pin": app.pin}
 
     class Handler(BaseHTTPRequestHandler):
         def reply(self, code, body, kind="application/json; charset=utf-8"):

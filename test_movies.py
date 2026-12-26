@@ -11,6 +11,7 @@ import polars as pl
 import scipy.sparse as sp
 
 import app
+import awards
 import export_plex
 import rate_plex
 from prepare import train_ease
@@ -191,6 +192,68 @@ def test_only_fresh_films():
     assert [(i, new) for i, _, new in pick(True)] == [(2, True), (1, True)] and pick(False) == []
 
 
+def test_awards_parsing():
+    page = """== Jury ==
+* [[Ktoś]]
+==In Competition==
+Filmy o ''[[Palme d'Or]]'':
+{| class="wikitable"
+!Tytuł
+|-
+|''[[Amulet (film)|Amulet]]''
+|[[Reżyser]]
+|-style="background:#FFDEAD;"
+|'''''[[Kronika]]'''''
+|}
+== Awards ==
+* ''[[Inny film]]''
+"""
+    assert awards.competition(page) == [("Amulet (film)", "Amulet"), ("Kronika", "Kronika")]
+    page = """==Winners and nominees==
+! rowspan="2" | 1992
+|-
+| style="background:#FAEB86;" | '''''[[Bestia]]'''''
+|-
+|''[[Dzieci]]''
+==Multiple wins and nominations==
+|''[[Seria (franchise)]]''
+"""
+    assert [(y, f[1], won) for y, f, won in awards.annie(page)] == [(1992, "Bestia", True), (1992, "Dzieci", False)]
+    header = "Ceremony\tYear\tClass\tCanonicalCategory\tFilm\tFilmId\tWinner\n"
+    rows = ["1\t1927/28\tActing\tACTOR\tA|B\ttt1|tt2\tTrue", "1\t1927/28\tTitle\tBEST PICTURE\tA\ttt1\t",
+            "1\t1927/28\tTitle\tSHORT FILM\tC\ttt3\t", "1\t1927/28\tSpecial\tHONORARY\tD\ttt4\tTrue"]
+    got = awards.oscars(header + "\n".join(rows))
+    assert {i: (f["year"], f["wins"], f["nominations"]) for i, f in got.items()} == {"tt1": (1927, 1, 2), "tt2": (1927, 1, 1)}
+
+
+def test_directors():
+    films = pl.DataFrame({"imdb_id": [f"tt{i}" for i in range(5)], "title": list("ABCDE"), "year": [2000] * 5,
+                          "runtime": [90] * 5, "avg": [7.0] * 5, "votes": [10, 10, 10, 10, 500],
+                          "director": ["X", "X", "X", "X, Y", None]})
+    with tempfile.TemporaryDirectory() as tmp:
+        a = app.App.__new__(app.App)
+        a.model, a.store, a.filmweb = Model.__new__(Model), app.Store(Path(tmp) / "app.db"), {}
+        a.model.films = films
+        assert a.directors() == {"pinned": [], "popular": ["X"]}  # Y ma tylko jeden film
+        assert a.pin({"director": "Y", "pinned": True}) == {"pinned": ["Y"], "popular": ["X"]}
+        assert [f["title"] for f in a.director_list("name=Y")] == ["D"]
+        assert a.pin({"director": "Y"})["pinned"] == []
+        a.store.db.close()
+
+
+def test_mood():
+    with tempfile.TemporaryDirectory() as tmp:
+        a = app.App.__new__(app.App)
+        a.model, a.store, a.filmweb = Model.__new__(Model), app.Store(Path(tmp) / "app.db"), {}
+        a.model.films = pl.DataFrame({"imdb_id": ["tt1", "tt2", "tt3"], "title": list("ABC"), "year": [2000] * 3,
+                                      "runtime": [90] * 3, "avg": [7.0] * 3, "votes": [1, 9, 100]})
+        a.model.tag_names, a.model.tag_row = np.array(["dark"]), np.array([0, 1, -1])
+        a.model.tag_matrix = np.array([[0.9], [0.6]])
+        assert [f["title"] for f in a.mood_list("tag=dark")] == ["B", "A"]  # rzadki tag: próg 0,5
+        assert a.mood_list("tag=nie+ma") == []
+        a.store.db.close()
+
+
 def test_app_sync_and_undo():
     plex = {"rating": None, "listed": False}
 
@@ -248,5 +311,8 @@ if __name__ == "__main__":
     test_tag_boost()
     test_watchlist_and_dem()
     test_only_fresh_films()
+    test_awards_parsing()
+    test_directors()
+    test_mood()
     test_app_sync_and_undo()
     print("ok")

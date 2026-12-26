@@ -114,11 +114,16 @@ def main():
     rows = [old[i] for i in ids if i in old]  # filmy, którym zdjął ocenę, odpadają
     RAW.write_text(json.dumps(rows, ensure_ascii=False), encoding="utf-8")
     found, missing = to_imdb([f for f in rows if f["rate"] is not None])
+    write_csv(found)
+    print(f"data/dem.csv: {len(found)} filmów, bez dopasowania do katalogu: {len(missing)}")
+
+
+def write_csv(found):
+    """rated_at = kiedy wystawił ocenę (sekundy uniksowe; Filmweb podaje milisekundy)."""
     with (DATA / "dem.csv").open("w", newline="", encoding="utf-8") as out:
         writer = csv.writer(out)
-        writer.writerow(["imdb_id", "rating", "title", "year"])
-        writer.writerows(sorted((i, f["rate"], f["title"], f["year"]) for i, f in found.items()))
-    print(f"data/dem.csv: {len(found)} filmów, bez dopasowania do katalogu: {len(missing)}")
+        writer.writerow(["imdb_id", "rating", "title", "year", "rated_at"])
+        writer.writerows(sorted((i, f["rate"], f["title"], f["year"], f["ts"] // 1000) for i, f in found.items()))
 
 
 if __name__ == "__main__":

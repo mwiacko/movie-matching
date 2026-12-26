@@ -33,16 +33,28 @@ Mniej niż 30 ocen: `recommend.py --survey` (40 znanych filmów, oceny trafiają
 .venv/bin/python app.py              # otwiera http://127.0.0.1:8765
 ```
 
+- Karta otwarta z listy („Dla Ciebie”, „Dem”, „Nagrody” i pozostałe): strzałki ← → przechodzą po filmach w kolejności listy.
 - Karta filmu: chcę obejrzeć (W), nie chcę (N), oglądałem i oceniam (O), pomiń na 30 dni (spacja), cofnij (Z).
+- Zwiastun gra w tym samym miejscu: „▶” na plakacie (lista i karta) albo kadr na ekranie oceny. T na karcie i ocenie, Esc zamyka.
 - Ocena: klipy scen, kadry i klatki ze zwiastuna, gwiazdki jak w Plexie (1-9, 0 = 10), recenzja (⌘ Enter zapisuje).
 - Decyzje trafiają do `data/app.db`, a oceny i watchlista w tle także do Plexa. „Nie chcę” i recenzje zostają tylko lokalnie.
 - „Dla Ciebie”: polecenia z lokalnego modelu, niezależne od Plexa, z filtrami i uzasadnieniem. Zmieniają się po każdej ocenie.
 - Przy starcie pobiera nowe oceny i watchlistę z Plexa. Film usunięty z watchlisty w Plexie trzeba usunąć też tutaj.
 - `recommend.py` i `evaluate.py` czytają te oceny z `data/app.csv`.
 
-Oceny krytyka Jakuba Dębskiego (Filmweb `dem3000`, zakładka „Dem” i ocena na karcie): `.venv/bin/python refresh_dem.py`.
+Oceny krytyka Jakuba Dębskiego (Filmweb `dem3000`, zakładka „Dem” z sortowaniem po ocenie i dacie jej wystawienia, ocena na karcie): `.venv/bin/python refresh_dem.py`.
 Same oceny widzi tylko zalogowany znajomy, więc skrypt pobiera je przez ego-browser, w którym jesteś zalogowany na Filmwebie
 (przy kolejnym uruchomieniu tylko nowe i zmienione). Wynik: `data/dem.csv`, potem uruchom `app.py` ponownie.
+
+Zakładka „Reżyserzy”: filmy 200 najpopularniejszych reżyserów (wg liczby głosów IMDb), z sortowaniem po roku premiery
+i ocenie IMDb. Ulubionych można przypiąć na górze.
+
+Zakładka „Nastrój”: najpopularniejsze filmy z wybranym tagiem MovieLens (nie obejmuje nowości spoza MovieLens).
+Tagi na karcie filmu są klikalne i otwierają tę listę.
+
+Zakładka „Nagrody” (Oscary, konkurs główny w Cannes, Annie za film animowany): `.venv/bin/python awards.py` buduje
+`data/awards.csv`, potem uruchom `app.py` ponownie. Oscary pochodzą z [DLu/oscar_data](https://github.com/DLu/oscar_data),
+Cannes i Annie z angielskiej Wikipedii. Bez filmów krótkometrażowych. Uruchamiaj po rozdaniu nagród.
 
 Kopia zapasowa recenzji i odrzuconych filmów: plik `data/app.db`.
 
