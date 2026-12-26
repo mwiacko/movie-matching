@@ -46,6 +46,9 @@ Oceny krytyka Jakuba Dębskiego (Filmweb `dem3000`, zakładka „Dem” z sortow
 Same oceny widzi tylko zalogowany znajomy, więc skrypt pobiera je przez ego-browser, w którym jesteś zalogowany na Filmwebie
 (przy kolejnym uruchomieniu tylko nowe i zmienione). Wynik: `data/dem.csv`, potem uruchom `app.py` ponownie.
 
+Zakładka „Szukaj”: po tytule (polskim, angielskim lub oryginalnym, znaki typu ł można pominąć) i roku. Kliknięcie otwiera
+kartę filmu z ocenianiem. Katalog to ten sam co w poleceniach.
+
 Zakładka „Reżyserzy”: filmy 200 najpopularniejszych reżyserów (wg liczby głosów IMDb), z sortowaniem po roku premiery
 i ocenie IMDb. Ulubionych można przypiąć na górze.
 

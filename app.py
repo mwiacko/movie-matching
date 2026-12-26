@@ -11,10 +11,12 @@ import sys
 import threading
 import time
 import traceback
+import unicodedata
 import urllib.error
 import webbrowser
 from concurrent.futures import ThreadPoolExecutor
 from functools import cached_property
+from itertools import islice
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs
@@ -35,7 +37,14 @@ QUEUE_MIN_VOTES = 20_000
 CACHE_DAYS = 30
 DIRECTORS = 200          # tylu najpopularniejszych reżyserów (suma głosów IMDb) na liście
 MOOD_FILMS = 200
+SEARCH_FILMS = 60
 POLISH = re.compile("[ąćęłńóśźż]", re.I)
+
+
+def fold(text):
+    """Małe litery bez polskich i innych znaków, żeby „zolc” znalazło „Żółć”."""
+    text = unicodedata.normalize("NFD", text.lower().replace("ł", "l"))
+    return "".join(c for c in text if not unicodedata.combining(c))
 
 
 class Store:
@@ -431,6 +440,20 @@ class App:
                         "status": state.get("status"), "rating": state.get("rating")})
         return out
 
+    @cached_property
+    def titles(self):
+        """(wiersz, tytuły i rok do przeszukania), od najpopularniejszych filmów."""
+        films = self.model.films
+        order = np.argsort(-films["votes"].to_numpy(), kind="stable")
+        names, years = list(zip(films["title"], films["original"])), films["year"]
+        return [(int(i), fold(f"{self.polish(int(i))} {names[i][0]} {names[i][1] or ''} {years[int(i)]}")) for i in order]
+
+    def search(self, query):
+        """Filmy, których tytuł (polski, angielski lub oryginalny) albo rok zawiera wszystkie wpisane słowa."""
+        words = fold(parse_qs(query).get("q", [""])[0]).split()
+        found = (row for row, text in self.titles if all(w in text for w in words))
+        return self.entries(islice(found, SEARCH_FILMS if words else 0))
+
     def tag_list(self):
         return sorted(str(t) for t in self.model.tag_names)
 
@@ -476,7 +499,8 @@ def make_handler(app):
     gets = [(r"/api/queue", lambda: app.queue()), (r"/api/status", lambda: app.status()),
             (r"/api/recommended(?:\?(.*))?", lambda q: app.recommended(q)),
             (r"/api/list/dem", lambda: app.dem_list()),
-            (r"/api/tags", lambda: app.tag_list()), (r"/api/mood\?(.*)", lambda q: app.mood_list(q)),
+            (r"/api/tags", lambda: app.tag_list()), (r"/api/search\?(.*)", lambda q: app.search(q)),
+            (r"/api/mood\?(.*)", lambda q: app.mood_list(q)),
             (r"/api/directors", lambda: app.directors()), (r"/api/director\?(.*)", lambda q: app.director_list(q)),
             (r"/api/awards/(oscar|cannes|annie)", lambda n: app.award_list(n)), (r"/api/list/(rated|watchlist|no)", lambda s: app.listing(s)),
             (rf"/api/film/{film_id}", lambda i: app.film(i)), (rf"/api/scenes/{film_id}", lambda i: app.scenes(i))]

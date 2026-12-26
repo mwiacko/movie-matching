@@ -120,6 +120,7 @@ textarea { width: 100%; min-height: 96px; resize: vertical; border-radius: 12px;
 .filters input[type=checkbox]:focus-visible { border-radius: 99px; }
 .filters label:has(input) { cursor: pointer; }
 .filters input[type=search] { font: inherit; color: var(--text); background: #ffffff14; border: 1px solid #ffffff1f; border-radius: 99px; padding: 8px 16px; min-width: 0; }
+.filters input[type=search][aria-label] { flex: 1; max-width: 460px; grid-column: 1/-1; }
 .pins { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 .pins .btn { padding: 6px 14px; border-radius: 99px; } .pins .btn[aria-pressed=true] { background: #f0b4292e; color: var(--star); border-color: var(--star); }
 .tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 18px; max-width: 62ch; }
@@ -160,6 +161,7 @@ dialog video, dialog img { display: block; max-width: 100%; max-height: 86dvh; }
 <header>
   <nav aria-label="Widoki">
     <button data-view="queue">Oceniaj</button>
+    <button data-view="search">Szukaj</button>
     <button data-view="watchlist">Do obejrzenia<span></span></button>
     <button data-view="recommended">Dla Ciebie</button>
     <button data-view="rated">Ocenione<span></span></button>
@@ -420,7 +422,7 @@ const tiles = (items, name, all = items) => items.map(f => {
 });
 
 // Polecenia z lokalnego modelu, niezależne od Plexa
-const why = new Map(), wish = { genre: '', max_runtime: '', years: '', explore: true, n: 24 };
+const why = new Map(), wish = { genre: '', max_runtime: '', years: '', fresh: false, explore: true, n: 24 };
 const reasons = f => `Model przewiduje, że dasz ok. ${num(f.predicted)}.` + (f.because.length ? ` Bo lubisz: ${f.because.join(', ')}.` : '') + (f.experiment ? ' To nowość, więc przewidywanie jest mniej pewne.' : '');
 async function recommended() {
   const mine = ++ticket, results = h('div', { ariaLive: 'polite' }), lead = h('p', {}, 'Liczę…');
@@ -431,13 +433,14 @@ async function recommended() {
     pick('Gatunek', 'genre', [['', 'dowolny'], ...genres]),
     pick('Długość', 'max_runtime', [['', 'dowolna'], ['90', 'do 90 min'], ['100', 'do 100 min'], ['120', 'do 2 godzin'], ['150', 'do 2,5 godziny']]),
     pick('Lata', 'years', [['', 'dowolne'], ['2020-', 'od 2020'], ['2010-2019', '2010-2019'], ['2000-2009', '2000-2009'], ['1980-1999', '1980-1999'], ['-1979', 'przed 1980']]),
+    h('label', {}, h('input', { type: 'checkbox', checked: wish.fresh, onchange() { wish.fresh = this.checked; wish.n = 24; load(); } }), 'Tylko od 2023'),
     h('label', {}, h('input', { type: 'checkbox', checked: wish.explore, onchange() { wish.explore = this.checked; load(); } }), 'Dorzucaj nowości'))), results);
   let run = 0;
   async function load() {
     const me = ++run, [from, to] = wish.years ? wish.years.split('-') : ['', ''];
     results.style.opacity = .5;
     let r;
-    try { r = await api('recommended?' + new URLSearchParams({ genre: wish.genre, max_runtime: wish.max_runtime, min_year: from, max_year: to, explore: wish.explore ? 1 : 0, n: wish.n })); }
+    try { r = await api('recommended?' + new URLSearchParams({ genre: wish.genre, max_runtime: wish.max_runtime, min_year: wish.fresh ? Math.max(from, 2023) : from, max_year: to, explore: wish.explore ? 1 : 0, n: wish.n })); }
     catch (e) { if (mine === ticket && me === run) { results.style.opacity = 1; results.replaceChildren(empty(e.message, 'Spróbuj ponownie', load)); } return; }
     if (mine !== ticket || me !== run) return;
     results.style.opacity = 1;
@@ -540,6 +543,27 @@ async function moods() {
   api('tags').then(tags => all.replaceChildren(...tags.map(t => h('option', { value: t })))).catch(() => {});
   await load();
 }
+const wanted = { q: '' };                            // zostaje po powrocie z karty
+async function search() {
+  const mine = ++ticket, results = h('div', { ariaLive: 'polite' });
+  let run = 0, timer;
+  async function load() {
+    const me = ++run, q = wanted.q.trim();
+    if (!q) return results.replaceChildren();
+    let got;
+    try { got = await api('search?' + new URLSearchParams({ q })); } catch (e) { if (mine === ticket && me === run) results.replaceChildren(empty(e.message, 'Spróbuj ponownie', load)); return; }
+    if (mine !== ticket || me !== run) return;
+    results.replaceChildren(got.length ? imdbTiles(got, null, 'search') : empty('Nie ma takiego filmu w katalogu.'));
+  }
+  const input = h('input', { type: 'search', value: wanted.q, placeholder: 'Tytuł polski lub oryginalny, można dodać rok', autofocus: true,
+    oninput() { wanted.q = this.value; clearTimeout(timer); timer = setTimeout(load, 250); } });
+  input.setAttribute('aria-label', 'Szukaj filmu');
+  $('#glow').style.backgroundImage = '';
+  show(h('div.lead', {}, h('h1', {}, 'Szukaj'), h('div.filters', {}, input)), results);
+  input.focus();
+  await load();
+}
+
 async function directors() {
   const mine = ++ticket, results = h('div', { ariaLive: 'polite' }), chips = h('div.pins'), filters = h('div.filters');
   let names, items = [], run = 0;
@@ -582,12 +606,12 @@ async function list(name) {
   show(...(name === 'dem' ? demView(items) : [h('div.grid', {}, tiles(items, name))]));
 }
 function mark() { document.querySelectorAll('nav button').forEach(b => b.dataset.view === view ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')); }
-function go(name) { view = name; mark(); name === 'queue' ? next().catch(e => show(empty(e.message, 'Spróbuj ponownie', () => go('queue')))) : name === 'recommended' ? recommended() : name === 'awards' ? awards() : name === 'directors' ? directors() : name === 'mood' ? moods() : list(name); }
+function go(name) { view = name; mark(); name === 'queue' ? next().catch(e => show(empty(e.message, 'Spróbuj ponownie', () => go('queue')))) : name === 'recommended' ? recommended() : name === 'awards' ? awards() : name === 'directors' ? directors() : name === 'mood' ? moods() : name === 'search' ? search() : list(name); }
 document.querySelectorAll('nav button').forEach(b => b.onclick = () => go(b.dataset.view));
 
 addEventListener('keydown', e => {
   if (player.open || e.altKey) return;
-  const typing = e.target.matches('textarea'), mod = e.metaKey || e.ctrlKey;
+  const typing = e.target.matches('textarea, input[type=search]'), mod = e.metaKey || e.ctrlKey;
   if (mod && e.key !== 'Enter' || typing && !mod && e.key !== 'Escape') return;
   if (typing && e.key === 'Escape') return e.target.blur();
   if (e.key === ' ' && e.target.matches('button')) return;       // spacja na przycisku ma go kliknąć

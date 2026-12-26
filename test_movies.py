@@ -254,6 +254,19 @@ def test_mood():
         a.store.db.close()
 
 
+def test_search():
+    with tempfile.TemporaryDirectory() as tmp:
+        a = app.App.__new__(app.App)
+        a.model, a.store = Model.__new__(Model), app.Store(Path(tmp) / "app.db")
+        a.filmweb = {"tt1": {"title_pl": "Żółć"}}
+        a.model.films = pl.DataFrame({"imdb_id": ["tt1", "tt2"], "title": ["Bile", "Bile 2"], "original": ["Bile", None],
+                                      "year": [2000, 2005], "runtime": [90] * 2, "avg": [7.0] * 2, "votes": [1, 9]})
+        assert [f["title"] for f in a.search("q=bile")] == ["Bile 2", "Żółć"]  # popularniejszy pierwszy
+        assert [f["title"] for f in a.search("q=ZOLC+2000")] == ["Żółć"]
+        assert a.search("q=+") == [] and a.search("") == []
+        a.store.db.close()
+
+
 def test_app_sync_and_undo():
     plex = {"rating": None, "listed": False}
 
@@ -314,5 +327,6 @@ if __name__ == "__main__":
     test_awards_parsing()
     test_directors()
     test_mood()
+    test_search()
     test_app_sync_and_undo()
     print("ok")
